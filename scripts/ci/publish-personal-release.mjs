@@ -41,7 +41,7 @@ if (manifest.file !== name || manifest.sha256 !== sha256
 }
 
 async function api(endpoint, method = 'GET', body, missingIsExpected = false) {
-    const response = await fetch(`https://api.github.com/repos/${repository}/${endpoint}`, {
+    const response = await fetch(`https://api.github.com/repos/${repository}${endpoint ? `/${endpoint}` : ''}`, {
         method,
         headers: {
             Authorization: `Bearer ${token}`,
