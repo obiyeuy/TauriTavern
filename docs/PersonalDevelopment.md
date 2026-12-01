@@ -93,7 +93,7 @@ adb install -r <已验包的APK路径>
 
 发布前确保工作区变更已审阅、验证并提交。进入 GitHub Actions 的 **Personal Android Release**：
 
-1. Stable 先完成上述经过授权和审阅的发布提升，再选择 `main`、`stable`，填写与源码一致且尚未发布的 tag。项目当前为 2.4.2，`v2.4.2` 已发布，不得用它重发；下一次发行先更新所有版本来源，并准备 `docs/releases/<version>.md`。Stable Release 不覆盖已有版本。
+1. Stable 先完成上述经过授权和审阅的发布提升，再选择 `main`、`stable`，填写与源码一致且尚未发布的 tag。已经发布的 `v2.4.2` 不得重发；下一次发行先更新所有版本来源，并准备 `docs/releases/<version>.md`。Stable Release 不覆盖已有版本。
 2. Canary 选择 `dev`、`canary`，tag 留空。流水线按实际 Git 变更生成说明，完整产物通过验证后才推进固定 `Canary` tag。
 3. 工作流先复用完整质量检查，再构建、签名并验包。只发布对应源码提交的 APK、验包记录和 SHA256。生成源码提交与上传的产物一起追溯。
 4. 发布成功后，用匿名请求核对相应 Release 和 tag，再验证手机的启动提示、下载地址及覆盖安装。确认过程不需要在 APK 填写 GitHub token。
