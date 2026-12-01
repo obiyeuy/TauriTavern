@@ -1,51 +1,50 @@
-<div align="center">
+# TauriTavern Personal · Android
 
-<img src="docs/images/tauritavern-readme-hero.webp" alt="TauriTavern Personal" width="720">
-
-# TauriTavern Personal
-
-**A TauriTavern fork maintained by obiyeuy, focused on Android chat usability and reliable local data.**
+Use character cards for AI conversations on your Android phone. Maintained by **obiyeuy**, with ongoing improvements to chat usability, API configuration, local data and extension compatibility.
 
 [简体中文](README.md) · **English** · [日本語](README.ja.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md)
 
-[Releases](https://github.com/obiyeuy/TauriTavern/releases) · [Development guide](docs/PersonalDevelopment.md) · [Issues](https://github.com/obiyeuy/TauriTavern/issues) · [Actions](https://github.com/obiyeuy/TauriTavern/actions)
+[Downloads and versions](https://github.com/obiyeuy/TauriTavern/releases) · [Report an issue](https://github.com/obiyeuy/TauriTavern/issues) · [Android builds and checks](https://github.com/obiyeuy/TauriTavern/actions) · [Development guide](docs/PersonalDevelopment.md)
 
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#installation-and-updates)
-[![Architecture](https://img.shields.io/badge/APK-ARM64-1f9d96?style=flat-square)](#installation-and-updates)
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)](LICENSE)
+## About this project
 
-</div>
+The personal edition targets **Android 8.0+ and ARM64**. The app manages chats and settings locally; model responses come from the API service you configure.
 
-## This fork
+- Import character cards, chats, world books and presets using the SillyTavern data formats.
+- Improve chat navigation, input, settings, narrow-screen layouts and loading feedback.
+- Configure service URLs, protocols, keys and model IDs; use connection tests and request details to diagnose errors.
+- Improve confirmed configuration, chat and attachment writes, failure reporting and retries.
+- Investigate compatibility through actual extensions, card scripts and media-loading flows.
+- Measure performance and keep state ownership and implementation paths clear.
 
-Source code, issue reports, builds and personal releases belong to [`obiyeuy/TauriTavern`](https://github.com/obiyeuy/TauriTavern).
+Compatibility follows the implemented and verified behavior. Report specific provider, card and extension problems in this repository.
 
-Development focuses on mobile navigation and input, API configuration and secret persistence, chat and attachment writes, extension compatibility, measured performance improvements, and personal Stable / Canary updates. The project retains the Rust backend and the SillyTavern frontend ecosystem.
+## Downloads and phone updates
 
-## Installation and updates
+Personal APKs are published in [this repository's Releases](https://github.com/obiyeuy/TauriTavern/releases). Look for a filename ending in `android-arm64-v8a.apk`.
 
-The personal Android package is `com.tauritavern.personal`, targeting **Android 8.0+ / ARM64**.
+**The repository is public; the first public APK Release and online update channel are still being prepared.** A successful local build or device installation does not mean a Release has been published.
 
-Use this repository's [Releases](https://github.com/obiyeuy/TauriTavern/releases). The first formal release is still being prepared; an APK is published only when it appears as an actual Release asset. Upgrade an existing personal installation with an APK using the same package and signing certificate.
+Once publishing is ready, install the first APK from this repository. For later updates, check the app's version/about settings, open the Release, download its APK and confirm the upgrade in Android's installer. This works directly on the phone without USB.
 
-| Channel | Source branch | Release |
-| --- | --- | --- |
-| Stable | `main` | An immutable version tag |
-| Canary | `dev` | The rolling `Canary` tag after validation |
+| Item | Personal edition |
+| --- | --- |
+| Package | `com.tauritavern.personal` |
+| Platform | Android 8.0+, ARM64 |
+| Stable | A fixed version built from `main` |
+| Canary | A test build from `dev`, using the rolling `Canary` tag |
 
-In-app update checks require a public repository and a published release for the selected channel. See the [personal publishing procedure](docs/PersonalDevelopment.md).
-
-This fork develops, verifies and releases Android ARM64 APKs. Other platform sources are retained as inherited project material.
+Upgrade with the same package and signing certificate to retain existing app data. See the [publishing procedure](docs/PersonalDevelopment.md#github-更新发布).
 
 ## Getting started
 
-Import or create a character, choose your API provider or protocol, and enter the service base URL, API key and model ID in their separate fields. Save the configuration and run the connection test. For a custom OpenAI-compatible provider, a base URL commonly looks like `https://api.example.com/v1`; use the provider's documented model ID.
+Create or import a character. In API settings, choose a provider or protocol and fill in the service base URL, API key and model ID separately. Save the settings and run the connection test before chatting.
 
-Report problems in [this fork's Issues](https://github.com/obiyeuy/TauriTavern/issues), including the app version, device, reproduction steps and relevant errors. Redact API credentials in screenshots and logs.
+A provider's base URL may look like `https://api.example.com/v1`. Use its documented model ID and protocol. For a 404, check the final request URL, protocol, model and server response. Include your app version, phone, operating system and reproduction steps in an issue; redact credentials from screenshots and logs.
 
 ## Development
 
-Use **Node.js 24 LTS, pnpm 11 and Rust stable**. Android builds additionally require **JDK 21, Android SDK 36, NDK r29** and the personal signing configuration.
+Recommended local tooling: **Node.js 24, pnpm 11 and Rust stable**. Android builds require **JDK 21, Android SDK 36 and NDK r29**; personal releases also require the original signing configuration.
 
 ```sh
 git clone https://github.com/obiyeuy/TauriTavern.git
@@ -55,23 +54,14 @@ pnpm run check
 pnpm run android:build:personal
 ```
 
-Development and CI use Node.js 24 so the browser runner applies the 60-second timeout to individual tests. The full check includes frontend boundaries, types, lint, browser and contract tests, UI tests, Rust tests and Clippy.
+Work on a task branch and integrate into `dev` after review and Android quality checks. Stable releases use a reviewed `main` baseline. Validate the APK's version, signature, source revision and SHA256 together.
 
-Work on a task branch, review into `dev`, and promote a reviewed baseline to `main` for Stable releases. Follow [CONTRIBUTING.md](CONTRIBUTING.md) and the [personal development guide](docs/PersonalDevelopment.md).
+See [personal development](docs/PersonalDevelopment.md), [Android debugging](docs/AndroidDevelopment.md), [frontend guidance](docs/FrontendGuide.md), the [host contract](docs/FrontendHostContract.md), [backend architecture](docs/BackendStructure.md) and [update channels](docs/CurrentState/UpdateChannels.md).
 
-## Documentation
-
-- [Android development](docs/AndroidDevelopment.md)
-- [Backend structure](docs/BackendStructure.md)
-- [Frontend guide](docs/FrontendGuide.md)
-- [Frontend host contract](docs/FrontendHostContract.md)
-- [Update channels](docs/CurrentState/UpdateChannels.md)
-- [Current implementation](docs/CurrentState/README.md)
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing. When using AI assistance, explain the changes and your understanding in your own words.
 
 ## Credits and license
 
-This fork is based on [Darkatse/TauriTavern](https://github.com/Darkatse/TauriTavern), retaining its Git history, license and contributor attribution. TauriTavern builds on [SillyTavern](https://github.com/SillyTavern/SillyTavern) and [Tauri](https://tauri.app/).
-
-Thanks to the upstream maintainers, extension authors, contributors and [@shiyue137](https://github.com/shiyue137) for the original logo.
+Based on [Darkatse/TauriTavern](https://github.com/Darkatse/TauriTavern), using [SillyTavern](https://github.com/SillyTavern/SillyTavern) and [Tauri](https://tauri.app/). Upstream history and contributor attribution are retained; the original visual identity was designed by [@shiyue137](https://github.com/shiyue137).
 
 Licensed under [AGPL-3.0](LICENSE).

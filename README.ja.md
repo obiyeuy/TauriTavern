@@ -1,42 +1,36 @@
-<div align="center">
+# TauriTavern Personal · Android
 
-<img src="docs/images/tauritavern-readme-hero.webp" alt="TauriTavern Personal" width="720">
-
-# TauriTavern Personal
-
-**obiyeuy が保守する TauriTavern の fork。Android のチャット操作とローカルデータの信頼性を改善します。**
+Android スマートフォンでキャラクターカードを使って AI と会話するアプリです。**obiyeuy** が保守し、チャット操作、API 設定、ローカルデータの保存、拡張機能の互換性を改善しています。
 
 [简体中文](README.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md)
 
-[リリース](https://github.com/obiyeuy/TauriTavern/releases) · [開発ガイド](docs/PersonalDevelopment.md) · [問題報告](https://github.com/obiyeuy/TauriTavern/issues) · [Actions](https://github.com/obiyeuy/TauriTavern/actions)
+[ダウンロードとバージョン](https://github.com/obiyeuy/TauriTavern/releases) · [問題報告](https://github.com/obiyeuy/TauriTavern/issues) · [Android のビルドと検証](https://github.com/obiyeuy/TauriTavern/actions)
 
-</div>
+## 対象と機能
 
-## この fork について
+対象は **Android 8.0 以上、ARM64**。アプリがチャットと設定をローカルで管理し、モデルの応答には利用者が設定した API サービスを使います。
 
-ソースコード、問題報告、ビルド、個人版リリースは [`obiyeuy/TauriTavern`](https://github.com/obiyeuy/TauriTavern) で管理します。モバイル画面、API 設定とキーの保存、チャットと添付ファイル、拡張機能の互換性、計測に基づく性能改善が中心です。
+キャラクターカード、チャット、ワールドブック、プリセットには SillyTavern のデータ形式を使用します。モバイル画面、API 入力と接続テスト、保存の確認と再試行、拡張機能・カードスクリプト・メディアの互換性を継続的に改善します。互換性は実装と検証済みの動作に基づきます。
 
-Rust バックエンドと SillyTavern のフロントエンドを引き継いでいます。
+## インストールとスマートフォンでの更新
 
-## インストールと更新
+個人版のパッケージ名は `com.tauritavern.personal`。APK は[このリポジトリの Releases](https://github.com/obiyeuy/TauriTavern/releases)で配布し、ファイル名の末尾は `android-arm64-v8a.apk` です。
 
-個人版 Android のパッケージ名は `com.tauritavern.personal`、対象は **Android 8.0 以上 / ARM64** です。
+**リポジトリは公開済みですが、最初の公開 APK Release とオンライン更新は準備中です。** ローカルビルドや実機へのインストール成功は、Release の公開完了を意味しません。
 
-[このリポジトリの Releases](https://github.com/obiyeuy/TauriTavern/releases) を使用してください。最初の正式リリースは準備中です。実際に Release の添付ファイルとして公開された APK が配布版です。既存の個人版を更新する際は、同じパッケージ名と署名の APK で上書きインストールします。
+公開後は最初の APK をインストールし、以後はアプリのバージョン／情報設定から更新を確認します。Release を開いて APK をダウンロードし、Android のインストーラーで更新を承認します。USB 接続は不要です。同じパッケージ名と署名で上書き更新すると、既存のアプリデータを保持できます。
 
-Stable は `main` の固定バージョン tag、Canary は検証後に更新する `Canary` tag を使用します。アプリ内更新には、公開リポジトリと選択したチャンネルの正式 Release が必要です。[公開手順](docs/PersonalDevelopment.md)をご覧ください。
+Stable は `main` から固定バージョンを公開し、Canary は `dev` から検証後に `Canary` tag を更新します。[公開手順](docs/PersonalDevelopment.md)を参照してください。
 
-この fork では Android ARM64 APK の開発、検証、配布のみを行います。他のプラットフォームのコードは、上流から継承したソース資料として保持しています。
+## 使い始める
 
-## 初めて使う場合
+キャラクターを作成またはインポートし、API の提供元またはプロトコルを選択します。ベース URL、API キー、モデル ID を別々の欄に入力して保存し、接続テストを実行します。ベース URL の例は `https://api.example.com/v1` です。モデルとプロトコルはサービスの説明に従ってください。
 
-キャラクターを作成またはインポートし、API の提供元またはプロトコルを選択します。ベース URL、API キー、モデル ID をそれぞれの欄に入力して保存し、接続テストを実行します。OpenAI 互換サービスのベース URL の例は `https://api.example.com/v1` です。モデル ID は提供元のドキュメントを確認してください。
-
-問題は[この fork の Issues](https://github.com/obiyeuy/TauriTavern/issues)に、アプリのバージョン、端末、再現手順とエラー情報を添えて報告してください。画像とログの API キーは伏せてください。
+404 が出る場合は、最終リクエスト URL、プロトコル、モデル、サーバーの応答を確認します。問題報告にはアプリ・端末・OS のバージョンと再現手順を添え、画像とログの API キーを伏せてください。
 
 ## 開発
 
-**Node.js 24 LTS、pnpm 11、Rust stable** を使用します。Android ビルドには **JDK 21、Android SDK 36、NDK r29** と個人版の署名設定も必要です。
+ローカル環境には **Node.js 24、pnpm 11、Rust stable** を推奨します。Android のビルドには **JDK 21、Android SDK 36、NDK r29**、個人版の公開には元の署名設定が必要です。
 
 ```sh
 git clone https://github.com/obiyeuy/TauriTavern.git
@@ -46,12 +40,10 @@ pnpm run check
 pnpm run android:build:personal
 ```
 
-開発と CI は Node.js 24 に統一し、ブラウザテストの各ケースに 60 秒の制限を適用します。作業ブランチからレビューを経て `dev` に取り込み、Stable はレビュー済みの `main` から公開します。
-
-[CONTRIBUTING.md](CONTRIBUTING.md)、[開発ガイド](docs/PersonalDevelopment.md)、[Android 開発](docs/AndroidDevelopment.md)、[バックエンド構造](docs/BackendStructure.md)、[ホスト契約](docs/FrontendHostContract.md)を参照してください。
+作業ブランチで開発し、レビューと Android 品質チェック後に `dev` に統合します。Stable はレビュー済みの `main` から公開します。[開発ガイド](docs/PersonalDevelopment.md)、[Android](docs/AndroidDevelopment.md)、[フロントエンド](docs/FrontendGuide.md)、[ホスト契約](docs/FrontendHostContract.md)、[バックエンド](docs/BackendStructure.md)を参照してください。貢献前に [CONTRIBUTING.md](CONTRIBUTING.md) を確認してください。
 
 ## 出典とライセンス
 
-この fork は [Darkatse/TauriTavern](https://github.com/Darkatse/TauriTavern) を基にしており、Git の履歴、ライセンスと貢献者のクレジットを保持しています。TauriTavern は [SillyTavern](https://github.com/SillyTavern/SillyTavern) と [Tauri](https://tauri.app/) を基盤としています。
+[Darkatse/TauriTavern](https://github.com/Darkatse/TauriTavern) を基に、[SillyTavern](https://github.com/SillyTavern/SillyTavern) と [Tauri](https://tauri.app/) を使用しています。上流の履歴と作者・貢献者のクレジットを保持しています。元のビジュアルデザインは [@shiyue137](https://github.com/shiyue137) によるものです。
 
-上流の保守者、拡張機能の作者、貢献者、そしてロゴを作成した [@shiyue137](https://github.com/shiyue137) に感謝します。[AGPL-3.0](LICENSE) に従って公開しています。
+[AGPL-3.0](LICENSE) に従って公開しています。

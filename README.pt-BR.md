@@ -1,42 +1,36 @@
-<div align="center">
+# TauriTavern Personal · Android
 
-<img src="docs/images/tauritavern-readme-hero.webp" alt="TauriTavern Personal" width="720">
-
-# TauriTavern Personal
-
-**Fork do TauriTavern mantido por obiyeuy, com foco no uso do chat no Android e na confiabilidade dos dados locais.**
+Converse com IA usando cartões de personagens no seu Android. Mantido por **obiyeuy**, com melhorias contínuas no chat, na configuração de APIs, nos dados locais e na compatibilidade de extensões.
 
 [简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · **Português (Brasil)**
 
-[Releases](https://github.com/obiyeuy/TauriTavern/releases) · [Desenvolvimento](docs/PersonalDevelopment.md) · [Relatar problemas](https://github.com/obiyeuy/TauriTavern/issues) · [Actions](https://github.com/obiyeuy/TauriTavern/actions)
+[Downloads e versões](https://github.com/obiyeuy/TauriTavern/releases) · [Relatar problemas](https://github.com/obiyeuy/TauriTavern/issues) · [Compilações e verificações Android](https://github.com/obiyeuy/TauriTavern/actions)
 
-</div>
+## Objetivo
 
-## Sobre este fork
+A edição pessoal é destinada a **Android 8.0+ e ARM64**. O aplicativo gerencia chats e configurações localmente; as respostas do modelo vêm do serviço de API configurado pelo usuário.
 
-O código, os relatos de problemas, as compilações e as versões pessoais ficam em [`obiyeuy/TauriTavern`](https://github.com/obiyeuy/TauriTavern). O trabalho se concentra na interface móvel, na configuração de APIs e no salvamento de chaves, em chats e anexos, na compatibilidade de extensões e em melhorias de desempenho verificadas por medições.
+Cartões, chats, livros de mundo e predefinições usam os formatos do SillyTavern. O trabalho se concentra na navegação móvel, na entrada de parâmetros de API, nos testes de conexão, na confirmação de gravações, nas novas tentativas e na compatibilidade de extensões, scripts de cartões e mídia. A compatibilidade acompanha o comportamento implementado e verificado.
 
-O projeto mantém o backend em Rust e o ecossistema do frontend SillyTavern.
+## Instalação e atualização no telefone
 
-## Instalação e atualizações
+O pacote é `com.tauritavern.personal`. Os APKs são publicados nas [Releases deste repositório](https://github.com/obiyeuy/TauriTavern/releases); o nome termina em `android-arm64-v8a.apk`.
 
-O pacote pessoal para Android é `com.tauritavern.personal`, destinado a **Android 8.0+ / ARM64**.
+**O repositório já é público; a primeira Release pública com APK e as atualizações online ainda estão em preparação.** Uma compilação local ou instalação bem-sucedida no telefone não significa que a Release foi publicada.
 
-Use as [Releases deste repositório](https://github.com/obiyeuy/TauriTavern/releases). A primeira versão formal ainda está em preparação; um APK está publicado quando aparece entre os arquivos de uma Release. Atualize a instalação pessoal com um APK que use o mesmo pacote e certificado de assinatura.
+Quando a publicação estiver pronta, instale o primeiro APK deste repositório. Depois, verifique atualizações nas configurações de versão/sobre do aplicativo, abra a Release, baixe o APK e confirme a atualização no instalador do Android. Não é necessário USB. Atualizações com o mesmo pacote e certificado preservam os dados existentes do aplicativo.
 
-Stable usa `main` e uma tag de versão fixa. Canary usa `dev` e atualiza a tag `Canary` depois da validação. As atualizações no aplicativo precisam de um repositório público e de uma Release publicada para o canal escolhido. Consulte o [processo de publicação](docs/PersonalDevelopment.md).
-
-Este fork desenvolve, verifica e distribui apenas APKs para Android ARM64. O código de outras plataformas é mantido como material herdado do projeto original.
+Stable publica uma versão fixa a partir de `main`. Canary usa `dev` e atualiza a tag `Canary` após validação. Veja o [processo de publicação](docs/PersonalDevelopment.md).
 
 ## Primeiros passos
 
-Crie ou importe um personagem, escolha o provedor de API ou protocolo e preencha os campos separados de URL base, chave de API e ID do modelo. Salve a configuração e teste a conexão. Uma URL base de serviço compatível com OpenAI pode ser `https://api.example.com/v1`; confirme o ID do modelo na documentação do provedor.
+Crie ou importe um personagem. Escolha o provedor ou protocolo de API e preencha separadamente a URL base, a chave de API e o ID do modelo. Salve e teste a conexão. Uma URL base pode ser `https://api.example.com/v1`; use o modelo e o protocolo documentados pelo serviço.
 
-Relate falhas nas [Issues deste fork](https://github.com/obiyeuy/TauriTavern/issues), incluindo versão do aplicativo, dispositivo, passos para reproduzir e os erros relevantes. Oculte as chaves de API nas capturas de tela e nos logs.
+Em caso de 404, confira a URL final da requisição, o protocolo, o modelo e a resposta do servidor. Inclua a versão do aplicativo, o telefone, o sistema operacional e os passos para reproduzir em um relato. Oculte credenciais nas capturas de tela e nos logs.
 
 ## Desenvolvimento
 
-Use **Node.js 24 LTS, pnpm 11 e Rust stable**. Para Android, também são necessários **JDK 21, Android SDK 36, NDK r29** e a configuração da assinatura pessoal.
+Para o ambiente local, recomendamos **Node.js 24, pnpm 11 e Rust stable**. Compilações Android exigem **JDK 21, Android SDK 36 e NDK r29**; releases pessoais também exigem a configuração original de assinatura.
 
 ```sh
 git clone https://github.com/obiyeuy/TauriTavern.git
@@ -46,12 +40,10 @@ pnpm run check
 pnpm run android:build:personal
 ```
 
-Desenvolvimento e CI usam Node.js 24 para aplicar o limite de 60 segundos a cada teste de navegador. Trabalhe em uma branch de tarefa, integre em `dev` após revisão e publique Stable a partir de uma base revisada em `main`.
-
-Consulte [CONTRIBUTING.md](CONTRIBUTING.md), o [guia de desenvolvimento](docs/PersonalDevelopment.md), [Android](docs/AndroidDevelopment.md), a [estrutura do backend](docs/BackendStructure.md) e o [contrato com o host](docs/FrontendHostContract.md).
+Desenvolva em uma branch de tarefa e integre em `dev` após revisão e verificações Android. Stable usa uma base revisada em `main`. Consulte [desenvolvimento](docs/PersonalDevelopment.md), [Android](docs/AndroidDevelopment.md), [frontend](docs/FrontendGuide.md), [contrato com o host](docs/FrontendHostContract.md) e [arquitetura](docs/BackendStructure.md). Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de contribuir.
 
 ## Créditos e licença
 
-Este fork é baseado em [Darkatse/TauriTavern](https://github.com/Darkatse/TauriTavern), preservando o histórico Git, a licença e os créditos dos colaboradores. O TauriTavern é construído sobre [SillyTavern](https://github.com/SillyTavern/SillyTavern) e [Tauri](https://tauri.app/).
+Baseado em [Darkatse/TauriTavern](https://github.com/Darkatse/TauriTavern), usando [SillyTavern](https://github.com/SillyTavern/SillyTavern) e [Tauri](https://tauri.app/). O histórico e os créditos dos autores e colaboradores originais são preservados. A identidade visual original foi criada por [@shiyue137](https://github.com/shiyue137).
 
-Agradecemos aos mantenedores originais, autores de extensões, colaboradores e a [@shiyue137](https://github.com/shiyue137) pelo logotipo original. Licenciado sob [AGPL-3.0](LICENSE).
+Licenciado sob [AGPL-3.0](LICENSE).

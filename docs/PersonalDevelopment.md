@@ -2,8 +2,6 @@
 
 个人源码仓库为 [`obiyeuy/TauriTavern`](https://github.com/obiyeuy/TauriTavern)，上游为 [`Darkatse/TauriTavern`](https://github.com/Darkatse/TauriTavern)。保留上游 Git 历史、AGPL-3.0 许可证与贡献说明。
 
-本 fork 当前只开发、验证和发布 Android ARM64 APK。
-
 ## 分支与提交
 
 - `origin` 指向个人仓库，`upstream` 用于读取上游。
@@ -12,7 +10,7 @@
 - 提交前检查工作区、暂存区与未跟踪文件，明确暂存清单。提交不自动代表推送，推送不自动代表合并或发布。
 - 不暂存缓存、APK、运行数据、API 凭据、Android keystore 或临时材料。首次上传的优化快照单独保留；其后的发布改动独立提交。
 
-常规稳定发布先将改动集成到 `dev`，再创建 `dev` → `main` 的发布提升 PR，审阅本次包含的变更与质量检查结果。只有获得明确的合并授权后才推进 `main`，随后从该稳定基线运行发布流程；发布工作流不自动合并分支。初始导入的 `main` 与 `dev` 从同一已核对提交建立，不属于后续发布提升。
+常规稳定发布先将改动集成到 `dev`，再创建 `dev` → `main` 的发布提升 PR。仓库所有者核对范围后，将本仓库 PR 设为非草稿，表示同意在必需检查通过后合并；自动合并流程随后推进对应目标分支。稳定发布继续从 `main` 运行独立的发布流程，提升完成后通过 `main` → `dev` PR 同步稳定基线。初始导入的 `main` 与 `dev` 从同一已核对提交建立，不属于后续发布提升。
 
 这是个人仓库对稳定发布的分支流程补充。日常贡献仍以 `dev` 为目标；直接修复 `main` 的紧急情况遵循 `CONTRIBUTING.md` 的审阅要求，向上游贡献则完整遵循上游分支政策。
 
@@ -26,7 +24,7 @@ git fetch upstream
 
 ## 验证
 
-开发与 CI 使用 `.node-version` 指定的 Node.js 24 LTS 和 pnpm 11，沿用项目的完整入口：
+沿用项目的完整入口：
 
 ```sh
 pnpm install --frozen-lockfile
@@ -35,19 +33,27 @@ pnpm run check
 
 Rust 改动先运行受影响 crate 的 focused tests 和 `node scripts/check-rust-crate-boundaries.mjs`。性能改动保存同条件的前后测量，并说明测量范围。设备验证至少记录安装包身份、覆盖安装结果、启动状态，以及所修改流程的实际结果。
 
-`PR quality gate` 同时支持 PR、手动执行和发布工作流调用，仅运行两项安卓质量门控：`checks-android` 在 Linux runner 上执行完整的 `pnpm run check`；`cargo-check-android` 使用 NDK r29 检查 `aarch64-linux-android` 目标。Linux 是检查环境，发行产物为安卓 APK。实际失败须记录具体原因和失败步骤，是否通过以 Actions 的真实结果为准。
+`PR quality gate` 同时支持 PR、手动执行和发布工作流调用，复用同一套完整项目检查与 Android Rust 目标检查。个人仓库只维护 Android 质量门控，使用 Node 24 和 Linux runner，不运行 iOS 构建。API 响应或本机缺失工具造成失败时，应报告具体原因；是否通过以对应源码提交的 Actions 实际结果为准。
 
-Node.js 22 将 `--test-timeout=60000` 应用到整个测试文件，多用例的浏览器文件会因累计时间超限被取消。Node.js 24 将该限制应用到具体用例。本仓库统一使用 Node.js 24，保留 60 秒限制与原完整测试内容；测试文件中多个独立用例的时间不再共用一个文件预算。
+## 自动合并
 
-浏览器中的独立行为使用 `describe` 登记为套件，模拟应用的准备和清理由 `before`、`beforeEach`、`after`、`afterEach` 承担。每个用例保留原有的操作限时，准备钩子同样受测试运行器的限时约束。共享可变 fixture 的套件顺序执行。
+`PR auto-merge` 从默认分支监听 `PR quality gate` 的成功结果，通过来源分支查询 GitHub 当前打开的 PR，并核对 PR 的提交及最新状态。以下 PR 会自动请求合并：
 
-完整模拟页面按数据银行操作、消息附件准备、附件输入校验分文件验证，并复用同一份附件 fixture。测试运行器的文件进程边界负责释放各组页面资源，避免在一个长文件中累积大量独立 VM 页面。
+- 作者是仓库所有者，来源是本仓库分支。
+- PR 已打开、处于非草稿状态，目标为 `dev` 或 `main`。
+- PR 当前提交与刚通过质量门控的提交完全一致。
 
-私有仓库的分支保护能力取决于 GitHub 账户套餐。没有生效的保护不能称为已配置；本地授权与 PR 审阅要求仍需遵守。
+任务分支采用 squash，保留一个可独立回滚的变更提交；`dev` → `main` 发布提升与 `main` → `dev` 同步采用 merge commit，保留两个长期分支的共同祖先，使后续同步与分支最新检查能够正常工作。
+
+草稿用于未完成开发与方案讨论；切换为非草稿会运行质量门控。外部 fork 和其他作者的 PR 保留维护者审阅及合并流程。自动合并任务只调用 GitHub API，不检出 PR 源码、不下载构建产物，使用仅有源码和 PR 写权限的工作流 token。
+
+`main` 和 `dev` 的分支保护要求 PR、分支与目标保持最新，并要求 GitHub Actions 提供的 `check-target`、`checks-android`、`cargo-check-android` 全部通过；管理员同样受检查约束。个人仓库不额外要求第二位审核者。检查失败、目标分支更新或有合并冲突时，GitHub 保留 PR，修复并更新任务分支后继续按相同条件合并。工作流对最终操作再次核对源码提交，不会用旧检查结果合并新提交。
+
+启用时在仓库设置中打开 **Allow auto-merge**、**Allow squash merging** 与 **Allow merge commits**，并为两个分支配置上述必需检查。新增自动合并工作流首次进入默认分支前，对它自身的 PR 开启一次 GitHub 原生自动合并；后续 PR 由工作流处理。分支保护只有在 GitHub 设置中实际生效才成立，不能仅依赖 YAML 或文档声明。
 
 ## Android 构建与安装
 
-准备 Node.js 24、Rust、JDK 21、Android SDK 36 与 NDK r29，以及原个人签名材料后，使用同一构建入口：
+准备项目支持的 Node、Rust、JDK 21、Android SDK 36 与 NDK r29，以及原个人签名材料后，使用同一构建入口：
 
 ```sh
 pnpm run android:build:personal
@@ -64,8 +70,6 @@ adb install -r <已验包的APK路径>
 安装前必须核对签名和包名；签名不一致时停止，不通过卸载或清数据绕开。已安装 2.4.0 的个人版可升级到 2.4.1 / versionCode 2004001。具体第三方 API、角色卡图片与 MVU 兼容仍按实际设备响应验收。
 
 ## GitHub 更新发布
-
-本 fork 的默认更新仓库为 `obiyeuy/TauriTavern`。所有普通构建和个人构建沿用该归属；需要另一发行仓库时通过构建输入 `TAURITAVERN_UPDATE_REPOSITORY` 明确指定。关于页、欢迎页、扩展主页和文档入口指向本个人项目，原作者署名保留为来源信息。
 
 更新检查从公开 GitHub Releases 读取版本和提交。私有源码仓库中的匿名查询会得到 404，因此源码上传成功不表示应用更新已启用。
 
@@ -92,4 +96,4 @@ adb install -r <已验包的APK路径>
 
 ## PR 说明
 
-说明问题、最终改动、实际验证、兼容影响，以及是否需要迁移或额外配置。使用 AI 辅助时，请至少用自己的话写一句对变更的理解，不能让工具伪造维护者已审阅的结论。维护者通过行为与架构审阅后才完成收尾。
+说明问题、最终改动、实际验证、兼容影响，以及是否需要迁移或额外配置。说明以最终实现为准，并随着检查结果更新。维护者通过行为与架构审阅后才完成收尾。
