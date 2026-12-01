@@ -108,6 +108,7 @@ pub async fn devlog_get_llm_api_log_raw(
 pub async fn devlog_export_bundle(
     window: WebviewWindow,
     frontend_entries: Vec<FrontendLogEntrySnapshotDto>,
+    include_content: Option<bool>,
     observability: State<'_, Arc<DevObservabilityHub>>,
 ) -> Result<DeliveryResult, CommandError> {
     log_command("devlog_export_bundle");
@@ -116,6 +117,7 @@ pub async fn devlog_export_bundle(
         .export_bundle(
             frontend_entries,
             dev_bundle_version_dto(get_client_version()?),
+            include_content.unwrap_or(false),
         )
         .await?;
 

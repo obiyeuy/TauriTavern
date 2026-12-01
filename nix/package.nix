@@ -10,7 +10,7 @@
   gtk3,
   libayatana-appindicator,
   librsvg,
-  nodejs_22,
+  nodejs_24,
   openssl,
   pkg-config,
   pnpm_11,
@@ -24,7 +24,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "tauritavern";
-  version = "2.4.1";
+  version = "2.4.2";
 
   inherit src;
 
@@ -47,7 +47,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   nativeBuildInputs = [
     cargo-tauri.hook
-    nodejs_22
+    nodejs_24
     pkg-config
     pnpm_11
     pnpmConfigHook
@@ -81,7 +81,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   meta = {
     description = "SillyTavern frontend and ecosystem rebuilt as a native Tauri application";
-    homepage = "https://github.com/Darkatse/TauriTavern";
+    homepage = "https://github.com/obiyeuy/TauriTavern";
     license = lib.licenses.agpl3Only;
     mainProgram = "tauritavern";
     platforms = [

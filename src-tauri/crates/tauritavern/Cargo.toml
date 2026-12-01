@@ -1,6 +1,6 @@
 [package]
 name = "tauritavern"
-version = "2.4.1"
+version = "2.4.2"
 description = "SillyTavern backend rebuilt with Tauri and Rust"
 authors = ["TauriTavern Team"]
 edition = "2024"
@@ -43,7 +43,6 @@ uuid = { workspace = true }
 async-trait = "0.1"
 url = { workspace = true }
 percent-encoding = "2"
-zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 mime_guess = "2.0.5"
 filetime = "0.2"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

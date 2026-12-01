@@ -33,6 +33,8 @@
 
 核心应用的 `APP_READY` 允许列表和设置先显示。该事件的监听器执行完成后，`extensions.js` 发布 deferred third-party 激活任务；聊天选择、加载和生成共同等待它，激活失败时传播同一错误。桌面恢复上次聊天也在激活后进行，tokenizer/scraper 初始化独立执行。`APP_READY` 启动钩子可以调用聊天 API，所以任务发布前的调用保持原有语义，避免等待自身事件完成。具体顺序见[第三方扩展](CurrentState/ThirdPartyExtensions.md#21-发现与激活)。
 
+语言偏好与翻译词典是不同语义。`i18n.js` 的公开 `getCurrentLocale()` 保持原保存值或浏览器地区码的小写返回，日期／时长格式化和扩展资源的 `${locale}` 插值继续使用它。核心词典选择、扩展 `manifest.i18n` 文件选择共用内部 `locale-matcher.js::matchLocale()`，各自提供实际可用的语言 ID；精确匹配优先，再按 `Intl.Locale` 的同语言、同文字脚本匹配可用词典并优先相同区域。`zh-Hans-SG` 可使用 `zh-cn`，`zh-Hant-HK` 使用 `zh-tw`，不存在的脚本不猜另一种中文。核心英文仍使用源码文案，扩展保留其显式 `default` 文件。加载、`addLocaleData()`、已保存语言的选择框和缺失翻译报告使用同一派生 ID，不重写原偏好或添加另一份语言状态。
+
 ### 2.1 宿主身份
 
 宿主身份 `{ platform, kind }` 由 Rust 按编译目标生成（契约见 `docs/FrontendHostContract.md` §2.2）。前端只通过 `src/scripts/util/host-identity.js` 读取：`hostPlatform()` 返回平台，`isMobileHost()` / `isDesktopHost()` 返回宿主类别。测试由 harness 安装身份。
@@ -126,6 +128,8 @@ Text Completion 连接按钮先校验当前类型的地址输入，无效时提�
 
 `PresetManager.savePreset()` 保留原始失败并拒绝，由更新、新建、重命名、导入、高级格式主导入和恢复的实际界面入口呈现；文件导入在 finally 重置输入以允许重试。预设删除保持原布尔结果，在确认成功后才修改列表；恢复默认值直接覆盖保存。预设扩展字段先保存暂存的内容，失败不发布未保存的字段。正则预设的列表调整也使用暂存内容，完整应用后才发布 `isSelected` 和已应用状态；界面失败恢复最后成功的选择，并明确未能完整应用，`/regex-preset` 等待同一应用函数并传播失败。
 
+公开 `/preset` 请求的名称没有匹配项时返回空字符串，并保留当前预设；无参数 getter、大小写／空白精确匹配和原 Fuse 模糊匹配保持。Connection Manager 原 managed command 边界消费空结果并拒绝本次应用，原生选择／reload 和 `/profile` 不再继续执行后续字段、切换密钥、连接或发布加载成功；纠正预设后沿同一入口重试。普通 `/preset` 不新增 toast 或异常，命令帮助明确失败返回，不在配置调用者另建预设匹配或失败状态。
+
 Connection Manager 的原生选择、reload 和 `/profile` 共用内部 `applySelectedConnectionItem()`。选择写入者统一推进原 version，创建／捕获／删除和应用都经同一 setter；应用入口在异步详情渲染前取得原 application queue／version，详情准备失败不开始字段重放；两种保存对象仅保留各自的字段规则。Profile 重放复用原 managed command helper；可记录的空输入和合法空结果分开声明，两个 ALLOW_EMPTY 字段仍可清空，prompt-post-processing 的 none 成功空结果与 CC 的第二次 api 保持。命令明确失败或拒绝即停止重放和连接，当前成功后才发布原 LOADED；队列在通知前释放，订阅者可应用另一项。`/profile await=true` 等待本次实际 Promise 并传播拒绝，原生选择／reload 和 `await=false` 的后台结果由发起者提示一次；`/api` 的无效输入也遵守原 quiet 参数，公开失败空字符串保持。None 立即使旧重放失效、清理 spinner 并发布原空选择事件，不等待旧写入；保留原 replay queue，使后续真实应用仍等待尚未完成的独立密钥写入。共同错误边界将旧操作的后续失败仍作为取消传播，当前失败保留原原因；版本是唯一取消事实来源；独立密钥写入不回滚，选择引用仍用于详情和重试，不代表所有字段已成功应用。
 
 异步配置详情也核对同一选择 version；Profile／Model Target 只提供模板参数，共用模板读取与结果发布，晚到的旧模板不会覆盖当前选择或 None 的详情。
@@ -149,6 +153,10 @@ Data Bank 的单条／批量按钮和 `/db-enable`／`/db-disable` 共用 `chats
 普通与无激活成员的群聊发送都在等待用户消息准备前消费原文字输入；群聊不在成功返回后再清空，以保留等待期间写下的新草稿。失败恢复继续使用同一准备边界。
 
 文件删除请求共用 `chats.js` 的私有 `deleteFileAttachmentFromServer()`，HTTP 检查与成功的 `FILE_ATTACHMENT_DELETED` 事件只有一处。原 `deleteFileFromServer(url, silent)` 保持布尔结果，`silent` 适用于 HTTP 和传输失败；消息文件控件消费成功结果后才移除引用并保存。Data Bank 删除、替换退役和 slash 等待同一请求并传播失败，原控件或 executor 呈现一次原因，失败保留引用与 disabled。单项和批量确认前捕获来源，删除后再次核对；位置变化时停止新的引用修改，已经删除的文件明确给出路径和部分结果。批量按钮等待操作、按实际结果重绘，保留剩余已选项以便重试。私有 `removeAttachmentReference()` 同时维护原 bucket、disabled 和保存调度，character 删除也安排 settings 保存；核验明确不存在只调用这处引用清理，不再发 DELETE 404 或伪造删除事件。
+
+消息媒体删除沿用同一 canonical 聊天身份，在确认前绑定消息、候选和媒体引用，确认及文件删除后核对；旧目标不能转为另一聊天的同编号媒体。原 `deleteMediaFromServer(url, silent)` 保持布尔结果与成功事件，HTTP 和传输失败均遵守 silent。按钮确认文件已删除后才移除引用，使用原聊天 writer 保存并刷新已确认的每一项后才继续；文件或保存失败停止后续删除，保留未确认媒体，选择索引继续指向仍存在的原媒体。同次操作的重复 URL 复用已确认的文件删除，逐条清理原已批准引用，不再次请求或重复发成功事件。仅移除引用不删除文件。实际文件已删除而位置改变时提示路径，不增加跨文件事务或跨操作的文件状态缓存。
+
+消息媒体投影共用 `script.js::appendMediaToMessage()`，公开上下文入口与旧 `appendImageToMessage` 别名保持原 void 语义。每个实际媒体容器只接受最近一次准备结果，空投影也使其旧准备失效；集合中一个目标更新不取消其他目标。音频播放器在接受结果的实际容器内初始化，过期准备不建立播放器观察器。接受音频时，无父节点的离文档准备根先进入原生 Fragment，后续首次移树因此有可观察的归属交接；同步 materializer 仍返回原 parentless 消息根，异步接受后根的 `parentElement` 仍为空，调用者继续直接挂载或移动原根。同一播放器观察器覆盖当前准备树和页面容器，准备树移树及连接预览间的移动保留控件并重绑观察范围；无父节点的实际移除，以及从连接目标进入离文档暂存的移除，沿原销毁流程断开观察、直接暂停音频、清空地址并解绑事件。播放状态继续按 URL 保存；立即恢复与迟到的元数据回调都核对同一任务、原容器包含关系及元素的挂载状态，退役媒体不再恢复时间或播放。脱离文档的消息仍可在挂载前准备媒体，元数据到达前挂载的当前媒体正常恢复；事件到达时仍未挂载的元素不恢复，也不新增挂载重试。仅当前 `#chat` 内的目标可以调整主聊天滚动。准备任务属于 DOM，不写入 canonical 消息、metadata 或设备设置。
 
 `getFileAttachment()` 成功返回原文件字符串（包括空字符串），HTTP、传输和响应体读取失败沿 `requireOkResponse()`／原 fetch 拒绝，不弹通知或返回缺省内容。Data Bank 的查看、编辑、下载、移动和消息文件控件接管一次提示；`/db-get` 与核心聊天组装沿原错误链传播。发送、继续、再生成和模拟共用附件组装边界呈现一次失败，quiet 请求交由原调用者呈现。附件全文组装完成后才修改 `fileLength`；向量检索也在单条消息的必要读取和检索成功后才替换正文，失败由原 `rearrangeChat()` 提示跳过。显式全部文件入库按钮接管读取失败，已有索引先确认后跳过读取。
 
@@ -211,6 +219,8 @@ Vector 扩展的私有 `vectorizeFile()` 成功确认入库、失败传播原错
 - 上游接管点：`src/script.js`（character chat）与 `src/scripts/group-chats.js`（group chat）。
 - 统一入口：上游只 import `src/scripts/chat-payload-transport.js`，不要直接依赖 `src/scripts/tauri/chat/*`。
 - 第一方加载全部楼层，可选[历史滑动按需加载](CurrentState/ChatPayload.md#21-历史滑动按需加载)。header 与消息数组分离，generation、扩展和保存共享完整、有序的 canonical `chat[]`。
+- 角色加载的水合、payload 接受、异步显示与事件收尾共用 `getChat()` 的原选择／文件归属谓词。保存、Prompt Inspector、格式化和扩展事件等待后，已失效加载停止操作当前界面及发送后续事件；有效加载、同一聊天明确 reload 和失败重试保持原 void、事件顺序及 payload。Prompt Inspector 的角色／群聊加载在 I/O 前通过原 `activeChatId` 取得唯一活索引归属；其他 load 或 unload 后，旧查询成功与失败都不能替换／清空新索引或发加载事件。当前读取失败仍仅禁用派生索引，纠正后沿原入口重试，后续记录与保存留在当前聊天命名空间。合法消息／metadata 修改不改变选择归属，cold payload 始终在原 finally 清理。
+- 群聊开场白沿 `getGroupChat()` 的原群组／聊天文件归属判断继续执行。建立 header、接收事件、结构事务、显示完成与聊天变化事件等待后，旧加载停止新的显示、后续事件和最终保存；空成员也核对初始保存后的归属。当前开场白保持 header 提前落盘、成员顺序和事件参数，合法正文／metadata 修改正常显示与保存；已派发监听器的副作用不回滚，错误与 cold payload 清理沿原路径传播。
 - `chat_truncation` 只限制初始 DOM。Show More 从完整 `chat[]` 补挂楼层，不发起分页 I/O，不改变消息绝对索引。
 - 当前聊天完整保存与 metadata 保存共用 `enqueueChatSave()` 和 transport 提交会话；transport 自身不重复入队。提交捕获独立快照并原子发布，保存期间的修改不混入本次提交。
 - `saveMetadata()` 只保存 header 的 `chat_metadata`，不保存消息，也不取消待执行的完整保存。修改消息的扩展必须显式调用完整保存。
@@ -226,9 +236,10 @@ Vector 扩展的私有 `vectorizeFile()` 成功确认入库、失败传播原错
 - 外部 renderer 通过 `window.__TAURITAVERN__.api.chatSurface.registerParticipant()` 接入，不直接控制投影，也不依赖伪造消息事件。
 - 异步模板通过独立的 `registerContentProcessor()` 准备显示 HTML；`content-preparation.js` 保存消息内容结果，滚动重挂载不重复求值。manifest `hooks.chatSurface` 在首次投影前完成注册，内容结果通过既有同步事务交给 participant。
 - 同步与批量格式化共用一条链路，对外只交付最终 HTML；正文与 reasoning 共用 ChatSurface 内容刷新。核心通过 `finalizeMessageContent()` 等待内容提交后发送消息事件，`commitContent()` 只提交已准备内容。
+- 异步批量格式化与刷新在 composition 捕获原 controller structure 和统一 `contentVersion()`；source 准备返回时核对消息身份、版本与当前 epoch。内容处理器接管后，其原 owner 负责接受版本，包括首次 `renderBase()` 前的合法原文修改；等待完成后 composition 只核对结构和消息归属。清空、替换或 source 准备期间的正文编辑使旧结果失去提交权；内部未提交结果停止装饰和 print 滚动，公开 `printMessages()`／`redisplayChat()` 保持 void。有效请求的准备错误继续传播，不增加第二份 epoch、取消表或同步重渲染。
 - renderer 在入口只调用一次 `isManagedOwnershipRequired()`：`true` 时只启用 participant owner，`false` 时只启用原 static owner；API 是否存在和当前 DOM 形状都不能替代该决策。
 - 结构 reconcile 与纯 range projection 分离：前者只在 canonical `chat[]` 结构改变时 O(N) 执行，后者携带 epoch/revision token 并保持 O(M)。
-- mount lease 与 content lease 分离；streaming 中间帧只提交内容，最终帧才恢复 decorator/runtime。
+- mount lease 与 content lease 分离；mount lease 在第一方 materialization 前建立，原 `signal` 交给 concrete materializer。消息根在渲染前订阅一次 abort，使该根当前媒体任务的原 WeakMap 映射失效；卸载、删除、替换与准备失败不会在旧根接受延后媒体，独立预览目标保持。materializer／root 校验失败也关闭同一 lease 并传播原错误，不另建取消标志、signal 或观察器。streaming 中间帧只提交内容，最终帧才恢复 decorator/runtime。
 - `chat_virtualization_enabled=false` 是默认值并保持上游 Show More 语义；TauriTavern Settings 的“聊天 DOM 虚拟化”开关直接绑定这个布尔值并在保存后 reload。用户显式开启后，experimental bounded 使用 TanStack 几何提交 `V ∪ T`，true tail 常驻且 `.mes` 上界为 `32 + 1`。
 - TanStack symbols 由 `lib.js` vendor facade 在 composition root 注入单一 adapter；原生 ESM 源码不直接解析 bare package。virtualizer 的 `scrollToFn` 也注入既有 ChatScrollAdapter，因此 `#chat` 的物理滚动写入仍只有一个 owner。
 - bounded 的 runtime candidate 由独立 grant lease 管理；viewport 滚动可以 revoke/re-grant，而不会伪造 content commit 或消息业务事件。

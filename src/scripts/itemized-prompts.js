@@ -295,14 +295,22 @@ export async function loadItemizedPrompts(chatId) {
         return;
     }
 
+    // Claim the existing index owner before IO; another load or unload retires this read.
+    setActiveIndex(chatId, []);
     try {
         const index = await loadPromptIndex(chatId);
+        if (activeChatId !== chatId) {
+            return;
+        }
         if (index) {
             setActiveIndex(chatId, index);
             await eventSource.emit(event_types.ITEMIZED_PROMPTS_LOADED, { chatId: chatId });
             return;
         }
     } catch (error) {
+        if (activeChatId !== chatId) {
+            return;
+        }
         clearActiveIndex();
         console.warn(`Failed to load Prompt Inspector data for chat '${chatId}':`, error);
         return;

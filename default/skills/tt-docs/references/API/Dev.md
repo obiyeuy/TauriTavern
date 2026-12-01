@@ -160,20 +160,22 @@ type LlmApiLogRaw = {
 ## 4. `exportBundle()`
 
 ```js
-const delivered = await dev.exportBundle();
+const delivered = await dev.exportBundle(); // technical metadata only
+// Explicitly include local diagnostic content after reviewing it:
+const detailed = await dev.exportBundle({ includeContent: true });
 ```
 
 ### 方法
 
 | 方法 | 返回值 | 说明 |
 | --- | --- | --- |
-| `exportBundle()` | `Promise<boolean>` | 生成并交付 debug bundle（zip）；取消返回 `false`，失败抛出错误 |
+| `exportBundle({ includeContent?: boolean }?)` | `Promise<boolean>` | 生成并交付诊断包（zip）；默认只导出技术元数据，取消返回 `false`，失败抛出错误 |
 
 ### 语义
 
 - 由用户在系统保存面板中选择位置（iOS 为分享面板），见[文件传输](../CurrentState/FileTransfer.md)。
-- 导出内容包含后端文件日志、前端日志 snapshot、LLM API Logs（含 raw）与设置/版本信息。
-- 导出文件可能包含 prompt/响应体等敏感信息；分享前请自行检查。
+- 默认导出版本、平台、日志时间／级别／来源和 API 请求索引；不读取聊天文件，不包含日志消息、设置、API 请求或响应正文，也不包含本机数据目录。
+- `includeContent: true` 明确加入后端文件日志、前端日志 snapshot、LLM API Logs（含 raw）及设置。原始日志与扩展设置可能包含聊天上下文和其他私人信息；界面默认不勾选，分享前可在现有日志面板查看。导出不自动上传。
 
 ## 5. 边界与稳定性
 

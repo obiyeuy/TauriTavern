@@ -7,6 +7,7 @@ import { delay, deleteValueByPath, equalsIgnoreCaseAndAccents, escapeHtml, isSub
 import { getContext } from './st-context.js';
 import { isAdmin } from './user.js';
 import { addLocaleData, getCurrentLocale, t, translate } from './i18n.js';
+import { matchLocale } from './locale-matcher.js';
 import { debounce_timeout } from './constants.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { stripCommandErrorPrefixes } from './util/command-error-utils.js';
@@ -1045,7 +1046,8 @@ function addExtensionLocale(name, manifest) {
     }
 
     const currentLocale = getCurrentLocale();
-    const localeFile = manifest.i18n[currentLocale] || manifest.i18n.default;
+    const catalogue = matchLocale(currentLocale, Object.keys(manifest.i18n).filter(locale => locale !== 'default'));
+    const localeFile = (catalogue && manifest.i18n[catalogue]) || manifest.i18n.default;
     if (!localeFile) {
         return Promise.resolve();
     }

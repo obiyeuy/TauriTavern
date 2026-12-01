@@ -257,7 +257,7 @@ function shownRows(document, rows, panelId = 'AdvancedFormatting') {
 export function formattingSections(document) {
     const rows = list => shownRows(document, list);
     return [
-        { title: 'Context Template', rows: rows([
+        { title: 'Context Template', collapsed: true, rows: rows([
             { id: 'context_presets', label: 'Template' },
             presetButton(document, 'update', 'context', 'Update current template'),
             presetButton(document, 'new', 'context', 'Save template as'),
@@ -278,7 +278,7 @@ export function formattingSections(document) {
             { id: 'context_use_stop_strings' },
             { id: 'context_names_as_stop_strings' },
         ]) },
-        { title: 'Instruct Template', rows: rows([
+        { title: 'Instruct Template', collapsed: true, rows: rows([
             { id: 'instruct_enabled' },
             { id: 'instruct_presets', label: 'Template' },
             presetButton(document, 'update', 'instruct', 'Update current template'),

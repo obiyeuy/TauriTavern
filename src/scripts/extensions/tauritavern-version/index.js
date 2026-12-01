@@ -17,11 +17,11 @@ import { extractErrorText, toUserFacingErrorText } from '../../util/user-facing-
 import { getActiveIosPolicyCapabilities } from '../../tauritavern/ios-policy.js';
 
 const MODULE_NAME = 'tauritavern-version';
+const REPOSITORY_URL = 'https://github.com/obiyeuy/TauriTavern';
 const LINKS = Object.freeze({
-    authorName: 'Darkatse',
-    repositoryUrl: 'https://github.com/Darkatse/TauriTavern',
-    discordUrl: 'https://discord.gg/hn57aFGe8h',
-    telegramUrl: 'https://t.me/TauriTavern',
+    maintainerName: 'obiyeuy',
+    repositoryUrl: REPOSITORY_URL,
+    issuesUrl: `${REPOSITORY_URL}/issues`,
 });
 
 const UNKNOWN_VALUE = 'UNKNOWN';
@@ -139,6 +139,23 @@ function renderVersionInfo(info) {
 }
 
 async function onExportDebugBundleClick() {
+    const content = document.createElement('div');
+    const heading = document.createElement('h3');
+    heading.textContent = translate('Export diagnostic report');
+    const summary = document.createElement('p');
+    summary.textContent = translate('The technical report includes versions, log times and API request metadata. Chat files, log messages, settings and API request/response bodies are excluded.');
+    const label = document.createElement('label');
+    label.className = 'checkbox_label';
+    const includeContent = document.createElement('input');
+    includeContent.type = 'checkbox';
+    const description = document.createElement('span');
+    description.textContent = translate('Include detailed logs, settings and recent API request/response bodies (may contain chat context).');
+    label.append(includeContent, description);
+    const hint = document.createElement('p');
+    hint.textContent = translate('Only include detailed content when needed. Review it in Frontend Logs, Backend Logs and LLM API Logs before sharing. Nothing is uploaded automatically.');
+    content.append(heading, summary, label, hint);
+    if (await new Popup(content, POPUP_TYPE.CONFIRM, null, { label: heading }).show() !== POPUP_RESULT.AFFIRMATIVE) return;
+
     const $btn = $('#tauritavern_export_debug_bundle');
     const $icon = $btn.find('i');
     const $text = $btn.find('span');
@@ -155,7 +172,7 @@ async function onExportDebugBundleClick() {
             throw new Error('TauriTavern host dev API exportBundle is unavailable');
         }
 
-        if (await devApi.exportBundle()) {
+        if (await devApi.exportBundle({ includeContent: includeContent.checked })) {
             globalThis.toastr?.success?.(localize('ttv_version.export_success', 'Export completed.'));
         }
     } catch (error) {
@@ -616,18 +633,6 @@ jQuery(async () => {
             throw new Error('[TauriTavern][iOSPolicy] ttv-compat-row not found');
         }
         compatRow.hidden = true;
-
-        const discordLink = document.getElementById('ttv-discord-link');
-        if (!(discordLink instanceof HTMLElement)) {
-            throw new Error('[TauriTavern][iOSPolicy] ttv-discord-link not found');
-        }
-        discordLink.hidden = true;
-
-        const telegramLink = document.getElementById('ttv-telegram-link');
-        if (!(telegramLink instanceof HTMLElement)) {
-            throw new Error('[TauriTavern][iOSPolicy] ttv-telegram-link not found');
-        }
-        telegramLink.hidden = true;
     } else {
         $('#tauritavern_check_update').on('click', onCheckUpdateClick);
     }

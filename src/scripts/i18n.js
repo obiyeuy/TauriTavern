@@ -1,3 +1,5 @@
+import { matchLocale } from './locale-matcher.js';
+
 const storageKey = 'language';
 const overrideLanguage = localStorage.getItem(storageKey);
 const localeFile = String(overrideLanguage || navigator.language || navigator.userLanguage || 'en').toLowerCase();
@@ -46,7 +48,8 @@ export function addLocaleData(localeId, data) {
         return;
     }
 
-    if (localeId !== localeFile) {
+    const currentCatalogue = resolveLocaleId(localeFile);
+    if (localeId !== localeFile && (!currentCatalogue || resolveLocaleId(localeId) !== currentCatalogue)) {
         console.debug('Ignoring addLocaleData call for different locale', localeId);
         return;
     }
@@ -142,8 +145,8 @@ async function getLocaleData(language) {
         return {};
     }
 
-    const data = await fetch(`./locales/${language}.json`).then(response => {
-        console.log(`Loading locale data from ./locales/${language}.json`);
+    const data = await fetch(`./locales/${supportedLang.lang}.json`).then(response => {
+        console.log(`Loading locale data from ./locales/${supportedLang.lang}.json`);
         if (!response.ok) {
             return {};
         }
@@ -154,13 +157,24 @@ async function getLocaleData(language) {
 }
 
 /**
- * Gets a language object for the given language code.
+ * Resolves the core catalogue or source English ID without changing the requested locale.
  * @param {string} language Language code
+ * @returns {string | undefined} Core locale ID
+ */
+function resolveLocaleId(language) {
+    // English uses the source text rather than a lang.json catalogue.
+    return matchLocale(language, [...langs.map(locale => locale.lang), 'en']);
+}
+
+/**
+ * Gets the registered language metadata for the selected catalogue.
+ * @param {string} language Requested language code
  */
 function findLang(language) {
-    const supportedLang = langs.find(x => x.lang === language);
+    const catalogue = resolveLocaleId(language);
+    const supportedLang = langs.find(x => x.lang === catalogue);
 
-    if (!supportedLang && language !== 'en') {
+    if (!supportedLang && catalogue !== 'en') {
         console.warn(`Unsupported language: ${language}`);
     }
     return supportedLang;
@@ -244,7 +258,8 @@ async function getMissingTranslations() {
     const missingData = [];
 
     if (trackMissingDynamicTranslate) {
-        missingData.push(...Array.from(trackMissingDynamicTranslate).map(key => ({ key, language: localeFile, value: key })));
+        const catalogue = resolveLocaleId(localeFile) ?? localeFile;
+        missingData.push(...Array.from(trackMissingDynamicTranslate).map(key => ({ key, language: catalogue, value: key })));
     }
 
     // Determine locales to search for untranslated strings
@@ -327,7 +342,7 @@ function addLanguagesToDropdown() {
 
     const selectedLanguage = localStorage.getItem(storageKey);
     if (selectedLanguage) {
-        uiLanguageSelects.val(selectedLanguage);
+        uiLanguageSelects.val(resolveLocaleId(selectedLanguage) ?? selectedLanguage);
     }
 }
 

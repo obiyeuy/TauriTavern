@@ -270,6 +270,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         if (address) {
             field.classList.add('tt-sp-address');
             field.rows = 3;
+            field.inputMode = 'url';
         }
         if (field.tagName === 'INPUT') field.type = row.sensitive || isSensitive(element) ? 'password'
             : numericRange ? 'number' : element.type;
@@ -387,14 +388,21 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         node.insertAdjacentHTML('beforeend', '<span class="tt-sp-value"></span>');
         const label = labelOf(row, element);
         node.firstElementChild.textContent = label;
+        const valueNode = node.lastElementChild;
+        if (row.help) {
+            const help = document.createElement('small');
+            help.className = 'tt-sp-row-help';
+            help.textContent = t(row.help);
+            node.append(help);
+        }
         const masked = row.sensitive || isSensitive(element);
         node.addEventListener('click', () => openEdit(label, element, node, row));
         return { node, sync() {
             const value = element.value;
             const stored = element.dataset.secretSaved === 'true';
-            syncText(node.lastElementChild, masked ? t(value ? 'Entered' : stored ? 'Saved' : 'Not set')
+            syncText(valueNode, masked ? t(value ? 'Entered' : stored ? 'Saved' : 'Not set')
                 : value && !value.trim() ? JSON.stringify(value) : value || t('Not set'));
-            node.lastElementChild.classList.toggle('tt-sp-empty', !value && !stored);
+            valueNode.classList.toggle('tt-sp-empty', !value && !stored);
             syncBooleanProperty(node, 'disabled', element.disabled || element.readOnly);
         } };
     }

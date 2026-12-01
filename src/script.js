@@ -749,13 +749,22 @@ const chatSurface = installChatSurfaceRuntime({
     refreshMessageDetails: updateReasoningUI,
     prepareContentTransaction: prepareMesTextHtmlWithRuntimePolicy,
     emitEvent: eventSource.emit.bind(eventSource),
-    materializeMessage: ({ message, messageId, frontendSourceHandoffEvent, materializeOptions }) => updateMessageElement(message, {
-        messageId,
-        frontendSourceHandoffEvent,
-        adjustMediaScroll: materializeOptions?.adjustMediaScroll ?? SCROLL_BEHAVIOR.NONE,
-        messageHtml: materializeOptions?.messageHtml,
-        transient: materializeOptions?.transient,
-    }),
+    materializeMessage: ({ message, messageId, frontendSourceHandoffEvent, materializeOptions, signal }) => {
+        const messageElement = messageTemplate.clone();
+        signal.addEventListener('abort', () => {
+            messageElement.find('.mes_media_wrapper').each((_, wrapper) => {
+                mediaRenderTasks.delete(wrapper);
+            });
+        }, { once: true });
+        return updateMessageElement(message, {
+            messageId,
+            messageElement,
+            frontendSourceHandoffEvent,
+            adjustMediaScroll: materializeOptions?.adjustMediaScroll ?? SCROLL_BEHAVIOR.NONE,
+            messageHtml: materializeOptions?.messageHtml,
+            transient: materializeOptions?.transient,
+        });
+    },
     syncMountedViewState: syncMountedChatViewState,
     onFault: error => {
         console.error('Bounded ChatSurface faulted:', error);
@@ -2220,7 +2229,7 @@ export async function printMessages({ frontendSourceHandoffEvent = null } = {}) 
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
     }
 
-    await redisplayChat({ startIndex, fade: false, frontendSourceHandoffEvent: effectiveHandoffEvent });
+    if (!await redisplayChatView({ startIndex, fade: false, frontendSourceHandoffEvent: effectiveHandoffEvent })) return;
 
     scrollChatToBottom({ waitForFrame: true });
     delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
@@ -2234,7 +2243,12 @@ export async function printMessages({ frontendSourceHandoffEvent = null } = {}) 
  * @param {Boolean} [options.fade=true] When false, the swipe chevrons will not fade in.
  * @param {string|null} [options.frontendSourceHandoffEvent=null] Event after which detached frontend source cover is released.
  */
-export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = true, frontendSourceHandoffEvent = null } = {}) {
+export async function redisplayChat(options = {}) {
+    await redisplayChatView(options);
+}
+
+/** Internal display acknowledgment; public redisplay and print retain their void contracts. */
+async function redisplayChatView({ targetChat = chat, startIndex = 0, fade = true, frontendSourceHandoffEvent = null } = {}) {
     if (targetChat !== chat) {
         throw new Error('redisplayChat only accepts the canonical chat array');
     }
@@ -2244,12 +2258,13 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
         startIndex,
         frontendSourceHandoffEvent,
     });
+    if (!result.committed) return false;
     if (result.bounded) {
         if (!fade) {
             refreshSwipeButtons(false, false);
         }
         console.info(`Rendered bounded projection (${result.mountedCount}/${targetChat.length}) in ${((performance.now() - t1) / 1000).toFixed(3)} seconds.`);
-        return;
+        return true;
     }
 
     if (result.replaceMessageIds.length > 0) {
@@ -2261,6 +2276,7 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     updateEditArrowClasses();
 
     console.info(`Rendered ${result.replaceMessageIds.length} messages in ${((performance.now() - t1) / 1000).toFixed(3)} seconds.`);
+    return true;
 }
 
 export function scrollOnMediaLoad() {
@@ -3018,6 +3034,8 @@ export function getMediaIndex(mes) {
     return value;
 }
 
+const mediaRenderTasks = new WeakMap();
+
 /**
  * Appends image or file to the message element.
  * @param {ChatMessage} mes Message object
@@ -3029,6 +3047,9 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
 
     const fileWrapper = messageElement.find('.mes_file_wrapper');
     const mediaWrapper = messageElement.find('.mes_media_wrapper');
+    // Even an empty projection supersedes media that is still preparing.
+    const renderTask = {};
+    mediaWrapper.each((_, wrapper) => mediaRenderTasks.set(wrapper, renderTask));
 
     const hasMedia = Array.isArray(mes?.extra?.media) && mes.extra.media.length > 0;
     const hasFiles = Array.isArray(mes?.extra?.files) && mes.extra.files.length > 0;
@@ -3040,11 +3061,14 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
 
     const chatHeight = (hasMedia || hasFiles) ? getChatScrollHeight() : 0;
     const scrollPosition = (hasMedia || hasFiles) ? getChatScrollTop() : 0;
-    const doAdjustScroll = () => {
+    const doAdjustScroll = (targets) => {
         if (!hasMedia && !hasFiles) {
             return;
         }
         if (scrollBehavior === SCROLL_BEHAVIOR.NONE) {
+            return;
+        }
+        if (!targets.toArray().some(wrapper => chatElement[0]?.contains(wrapper))) {
             return;
         }
         if (scrollBehavior === SCROLL_BEHAVIOR.KEEP) {
@@ -3159,8 +3183,6 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
             }
         }));
 
-        new AudioPlayer(audio.get(0), template.get(0));
-
         mediaBlocks.push(template);
         return template;
     }
@@ -3190,11 +3212,12 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
 
     /**
      * Saves the current playback times of media elements in the message.
+     * @param {JQuery<HTMLElement>} targets Current media containers
      * @returns {Map<string, MediaState>} Media playback times by source URL
      */
-    function saveMediaStates() {
+    function saveMediaStates(targets) {
         const states = new Map();
-        const media = mediaWrapper.find('video, audio');
+        const media = targets.find('video, audio');
         media.each((_, element) => {
             if (element instanceof HTMLMediaElement) {
                 if (!element.currentSrc || element.readyState === HTMLMediaElement.HAVE_NOTHING) {
@@ -3209,14 +3232,21 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
 
     /**
      * Restores the playback times of media elements in the message.
+     * @param {JQuery<HTMLElement>} targets Current media containers
      * @param {Map<string, MediaState>} states Media playback times by source URL
      */
-    function restoreMediaStates(states) {
-        const media = mediaWrapper.find('video, audio');
-        media.each((_, element) => {
-            if (element instanceof HTMLMediaElement) {
+    function restoreMediaStates(targets, states) {
+        targets.each((_, container) => {
+            $(container).find('video, audio').each((_, element) => {
+                if (!(element instanceof HTMLMediaElement)) {
+                    return;
+                }
                 const restoreState = () => {
-                    if (!states.has(element.currentSrc)) {
+                    // Metadata can arrive after this task or its mounted container is retired.
+                    if (mediaRenderTasks.get(container) !== renderTask
+                        || !container.contains(element)
+                        || !element.isConnected
+                        || !states.has(element.currentSrc)) {
                         return;
                     }
                     const state = states.get(element.currentSrc);
@@ -3230,7 +3260,7 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
                 } else {
                     restoreState();
                 }
-            }
+            });
         });
     }
 
@@ -3274,16 +3304,29 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
     // Early return if no media
     if (!hasMedia) {
         mediaWrapper.empty();
-        doAdjustScroll();
+        doAdjustScroll(mediaWrapper);
         return;
     }
 
     // TODO: Consider making this awaitable
     Promise.race([Promise.all(mediaPromises), delay(debounce_timeout.short)]).then(() => {
-        const states = saveMediaStates();
-        mediaWrapper.empty().append(mediaBlocks);
-        restoreMediaStates(states);
-        doAdjustScroll();
+        const targets = mediaWrapper.filter((_, wrapper) => mediaRenderTasks.get(wrapper) === renderTask);
+        if (!targets.length) {
+            return;
+        }
+        const states = saveMediaStates(targets);
+        targets.empty().append(mediaBlocks);
+        // Initialize only accepted players, on their actual (possibly cloned) containers.
+        targets.find('.mes_audio_container').each((_, container) => {
+            // Give parentless preparation trees an observable first ownership handoff.
+            const root = container.getRootNode();
+            if (root instanceof HTMLElement) {
+                root.ownerDocument.createDocumentFragment().append(root);
+            }
+            new AudioPlayer(container.querySelector('.mes_audio'), container);
+        });
+        restoreMediaStates(targets, states);
+        doAdjustScroll(targets);
     });
 }
 
@@ -9061,14 +9104,18 @@ export async function getChat({ allowNewChat = false } = {}) {
     await waitForStartupExtensions();
     const startedChid = this_chid;
     const startedSelectedGroup = selected_group;
-    const isStillSelected = () => startedSelectedGroup === selected_group && startedChid === this_chid;
     let startedCharacter;
     let startedChatFile;
     let data;
+    const isStillActive = () => {
+        const currentCharacter = startedChid !== undefined ? characters[startedChid] : null;
+        return startedSelectedGroup === selected_group && startedChid === this_chid
+            && (startedCharacter === undefined || currentCharacter?.chat === startedChatFile);
+    };
 
     try {
         await unshallowCharacter(startedChid);
-        if (!isStillSelected()) {
+        if (!isStillActive()) {
             return;
         }
 
@@ -9082,9 +9129,7 @@ export async function getChat({ allowNewChat = false } = {}) {
             allowNotFound: allowNewChat,
         });
 
-        const currentCharacter = startedChid !== undefined ? characters[startedChid] : null;
-        const stillActive = isStillSelected() && currentCharacter?.chat === startedChatFile;
-        if (!stillActive) {
+        if (!isStillActive()) {
             return;
         }
 
@@ -9097,14 +9142,14 @@ export async function getChat({ allowNewChat = false } = {}) {
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
         }
-        await getChatResult({ allowNewChat });
-        eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
+        await getChatResult({ allowNewChat, isStillActive });
+        if (!isStillActive()) {
+            return;
+        }
+        eventSource.emit(event_types.CHAT_LOADED, { detail: { id: startedChid, character: characters[startedChid] } });
 
     } catch (error) {
-        const currentCharacter = startedChid !== undefined ? characters[startedChid] : null;
-        const stillActive = isStillSelected()
-            && (startedCharacter === undefined || currentCharacter?.chat === startedChatFile);
-        if (!stillActive) {
+        if (!isStillActive()) {
             return;
         }
 
@@ -9116,7 +9161,8 @@ export async function getChat({ allowNewChat = false } = {}) {
     }
 }
 
-async function getChatResult({ allowNewChat = false } = {}) {
+/** @param {{ allowNewChat: boolean, isStillActive: () => boolean }} options */
+async function getChatResult({ allowNewChat, isStillActive }) {
     name2 = characters[this_chid].name;
     let freshChat = false;
     if (allowNewChat && chat.length === 0) {
@@ -9127,17 +9173,37 @@ async function getChatResult({ allowNewChat = false } = {}) {
         }
         // Make sure the chat appears on the server
         await saveChatConditional(CHAT_COMMIT_REASON.MAINTENANCE);
+        if (!isStillActive()) {
+            return;
+        }
     }
     await loadItemizedPrompts(getCurrentChatId());
+    if (!isStillActive()) {
+        return;
+    }
     await printMessages({ frontendSourceHandoffEvent: event_types.CHAT_LOADED });
+    if (!isStillActive()) {
+        return;
+    }
     select_selected_character(this_chid);
 
     await eventSource.emit(event_types.CHAT_CHANGED, (getCurrentChatId()));
-    if (freshChat) await eventSource.emit(event_types.CHAT_CREATED);
+    if (!isStillActive()) {
+        return;
+    }
+    if (freshChat) {
+        await eventSource.emit(event_types.CHAT_CREATED);
+        if (!isStillActive()) {
+            return;
+        }
+    }
 
     if (chat.length === 1) {
         const chat_id = (chat.length - 1);
         await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, 'first_message');
+        if (!isStillActive()) {
+            return;
+        }
         await finalizeMessageContent(chat_id, event_types.CHARACTER_MESSAGE_RENDERED, 'first_message');
     }
 }

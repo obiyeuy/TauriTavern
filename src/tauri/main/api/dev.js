@@ -99,9 +99,10 @@ function createDevApi({ safeInvoke }) {
     return {
         frontendLogs,
         backendLogs,
-        async exportBundle() {
+        async exportBundle({ includeContent = false } = {}) {
             const result = await safeInvoke('devlog_export_bundle', {
                 frontend_entries: getFrontendLogEntries(),
+                include_content: includeContent === true,
             });
             return result.delivered;
         },
