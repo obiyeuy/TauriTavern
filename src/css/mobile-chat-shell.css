@@ -301,7 +301,7 @@ body.tt-mobile-chat-shell #chat :is(.swipe_left, .swipe_right, .swipes-counter) 
 }
 body.tt-mobile-chat-shell:not(.swipeAllMessages) #chat .mes:not(.last_mes) > :is(.swipe_left, .swipeRightBlock) { display: none; }
 body.tt-mobile-chat-shell #chat .mes_block {
-    display: flex; flex-direction: column; grid-column: 1 / -1; grid-row: 1;
+    display: grid; grid-template-columns: minmax(0, 1fr) 44px; grid-column: 1 / -1; grid-row: 1;
     position: relative; width: fit-content; min-width: 112px; max-width: min(88%, 680px);
     margin: 0 auto 0 8px; padding: 6px 10px 6px; color: var(--tt-text); overflow: visible;
     background: var(--tt-incoming); border: 0; border-radius: 16px; box-shadow: var(--tt-shadow);
@@ -329,7 +329,8 @@ body.tt-mobile-chat-shell #chat .ch_name {
     color: var(--tt-accent); font-size: 12px; line-height: 18px; font-weight: 600;
 }
 body.tt-mobile-chat-shell #chat .mes_header_info > .flex-container { align-items: center; flex: 1; gap: 8px; }
-body.tt-mobile-chat-shell #chat .mes_header_info { order: -1; min-height: 18px; margin-bottom: 4px; }
+body.tt-mobile-chat-shell #chat .mes_header_info { grid-column: 1; grid-row: 1; align-self: center; min-width: 0; min-height: 18px; margin: 0 8px 2px 0; }
+body.tt-mobile-chat-shell #chat .mes_block > :not(.ch_name) { grid-column: 1 / -1; min-width: 0; }
 body.tt-mobile-chat-shell #chat .name_text { font-weight: 600; }
 body.tt-mobile-chat-shell #chat .timestamp {
     position: static; margin: 0 0 0 auto; color: var(--tt-time); opacity: 1; font-size: 0; font-weight: 400; line-height: 16px; font-variant-numeric: tabular-nums;
@@ -349,35 +350,60 @@ body.tt-mobile-chat-shell #chat .mes_text q { color: var(--tt-accent); }
 body.tt-mobile-chat-shell #chat .mes_text :is(img, video, iframe) { max-width: 100%; }
 body.tt-mobile-chat-shell #chat .mes_text pre { max-width: 100%; overflow-x: auto; border-radius: 8px; }
 body.tt-mobile-chat-shell #chat .mes_buttons {
-    position: static; order: 10; align-self: flex-end; width: auto; display: flex; flex-wrap: wrap; gap: 4px;
-    overflow: visible; opacity: 1; pointer-events: auto; border-radius: 8px; background: transparent;
+    position: static; grid-column: 2; grid-row: 1; align-self: center; width: 44px;
+    display: flex; padding: 0; overflow: visible; opacity: 1; pointer-events: auto; background: transparent;
 }
-/* content-visibility establishes a containing block for fixed descendants.
- * Release only the message whose action sheet is open; other messages retain
- * the native rendering optimization. */
+body.tt-mobile-chat-shell #chat .mes_buttons > .mes_button:not(.extraMesButtonsHint) { display: none; }
+body.tt-mobile-chat-shell #chat .extraMesButtonsHint {
+    display: grid; place-items: center; width: 44px; min-width: 44px; height: 40px; min-height: 40px;
+    padding: 0; color: var(--tt-accent); background: var(--tt-accent-soft); border-radius: 12px;
+    filter: none; opacity: 1; font-size: 18px; line-height: 1; touch-action: manipulation;
+}
+body.tt-mobile-chat-shell #chat .extraMesButtonsHint[aria-expanded="true"] {
+    color: var(--tt-on-accent); background: var(--tt-accent);
+}
+/* A fixed sheet must escape the message's content-visibility containing block. */
 body.tt-mobile-chat-shell #chat .mes:has(.extraMesButtons.visible) { content-visibility: visible !important; }
-body.tt-mobile-chat-shell #chat .mes_button { min-width: 48px; min-height: 48px; color: var(--tt-icon); opacity: 1; filter: none; font-size: 15px; line-height: 48px; text-align: center; }
-body.tt-mobile-chat-shell #chat :is(.mes_buttons > .mes_button, .swipe_left, .swipe_right):active { background: var(--tt-field); border-radius: 8px; }
 body.tt-mobile-chat-shell #chat .extraMesButtons {
     position: fixed; z-index: 4007; left: calc(var(--tt-sidebar) + 12px); right: 12px;
-    bottom: calc(80px + var(--tt-viewport-bottom-inset, 0px)); width: auto;
-    max-height: min(60vh, 480px); overflow-y: auto; flex-wrap: wrap; justify-content: flex-start;
-    padding: 12px; gap: 8px; border: 1px solid var(--tt-line); border-radius: 18px;
-    background: var(--tt-surface); box-shadow: 0 8px 32px #152b3c30;
+    bottom: calc(72px + var(--tt-viewport-bottom-inset, 0px)); width: auto;
+    max-height: min(65dvh, calc(var(--tt-shell-content-height) - 88px)); overflow-y: auto;
+    flex-direction: column; justify-content: flex-start; padding: 12px; gap: 14px;
+    border: 1px solid var(--tt-line); border-radius: 18px;
+    color: var(--tt-text); background: var(--tt-surface); box-shadow: 0 8px 32px #152b3c40;
 }
-body.tt-mobile-chat-shell #chat .extraMesButtons > .mes_button {
-    flex: 0 0 calc(50% - 4px); width: calc(50% - 4px); min-height: 52px; padding: 10px 8px;
-    color: var(--tt-text); background: var(--tt-field); border-radius: 12px; line-height: 24px;
+body.tt-mobile-chat-shell #chat .tt-message-action-group {
+    display: block;
+}
+body.tt-mobile-chat-shell #chat .tt-message-action-group > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+body.tt-mobile-chat-shell #chat details.tt-message-action-group:not([open]) > div { display: none; }
+body.tt-mobile-chat-shell #chat .tt-message-action-group summary { min-height: 44px; padding: 10px 8px; color: var(--tt-accent); font-size: var(--tt-font-small); cursor: pointer; }
+body.tt-mobile-chat-shell #chat .tt-message-action-group[hidden] { display: none; }
+body.tt-mobile-chat-shell #chat .tt-message-action-group h3 {
+    margin: 0 0 8px; color: var(--tt-muted); font-size: var(--tt-font-small); line-height: 1.4;
+}
+body.tt-mobile-chat-shell #chat .extraMesButtons .mes_button {
+    flex: 0 0 calc(50% - 4px); width: calc(50% - 4px); min-width: 0; min-height: 48px;
+    padding: 10px 8px; box-sizing: border-box; color: var(--tt-accent); background: var(--tt-field);
+    border-radius: 12px; line-height: 24px; font-size: 15px;
     white-space: normal; text-align: left; opacity: 1; filter: none;
 }
-body.tt-mobile-chat-shell #chat .extraMesButtons > .mes_button::after {
-    content: attr(title) / ""; margin-left: 8px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    font-size: 13px; line-height: 24px; font-weight: 400;
+body.tt-mobile-chat-shell #chat .extraMesButtons .mes_button::after {
+    content: attr(title) / ""; margin-left: 8px; color: var(--tt-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: var(--tt-font-small); line-height: 24px; font-weight: 400;
 }
-body.tt-mobile-chat-shell #chat .extraMesButtons > .mes_button:hover { background: var(--tt-field); }
-body.tt-mobile-chat-shell #chat .mes_edit_buttons { order: 11; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+body.tt-mobile-chat-shell #chat .extraMesButtons .mes_button:active { background: var(--tt-accent-soft); }
+body.tt-mobile-chat-shell #chat .extraMesButtons :is(.swipe_left, .swipeRightBlock) {
+    position: static; margin: 0; grid-row: auto; grid-column: auto;
+}
+body.tt-mobile-chat-shell #chat .extraMesButtons :is(.swipe_left, .swipe_right, .swipes-counter) {
+    color: var(--tt-accent); background: var(--tt-field); border-radius: 12px;
+}
+body.tt-mobile-chat-shell #chat .extraMesButtons .swipeRightBlock { gap: 8px; }
+body.tt-mobile-chat-shell #chat .mes_edit_buttons { grid-column: 1 / -1; order: 11; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 body.tt-mobile-chat-shell #chat .mes_edit_buttons .menu_button { min-width: 44px; min-height: 44px; color: var(--tt-accent); background: var(--tt-field); border: 0; border-radius: 8px; }
-body.tt-mobile-chat-shell #chat .mes_block:has(.edit_textarea) { max-width: 100%; width: 100%; }
+body.tt-mobile-chat-shell #chat .mes_block:has(.edit_textarea) { grid-template-columns: minmax(0, 1fr); max-width: 100%; width: 100%; }
 body.tt-mobile-chat-shell #chat .mes_reasoning_details { color: var(--tt-muted); border: 0; border-radius: 8px; background: var(--tt-field); }
 body.tt-mobile-chat-shell #chat .mes_generation_info { display: none; }
 body.tt-mobile-chat-shell #chat .mes.selected .mes_block { outline: 2px solid var(--tt-accent); }
@@ -482,7 +508,7 @@ body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_button_bar { grid-colum
  * which stays mounted but hidden. Filters and sort appear only while
  * searching or while one of them is in effect: Telegram has no list toolbar. */
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #form_character_search_form { display: none !important; }
-body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] #charListFixedTop:not(:has(.rm_tag_controls .tag:is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"], [aria-expanded="true"]), .rm_tag_controls .showTagList.indicator)) { display: none; }
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] #charListFixedTop:not(:has(#tt-character-groups)):not(:has(.rm_tag_controls .tag:is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"], [aria-expanded="true"]), .rm_tag_controls .showTagList.indicator)) { display: none; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] #tt-chat-header { box-shadow: 0 1px 3px #18304422; }
 /* Create and import are reached from the pencil action's menu; the native
  * buttons stay mounted and are clicked by it. */
@@ -1117,3 +1143,37 @@ body.tt-mobile-chat-shell.reduced-motion :is(#tt-chat-header, #tt-chat-tabs, #tt
     body.tt-mobile-chat-shell :is(#tt-settings-page, .tt-sp-dialog),
     body.tt-mobile-chat-shell #tt-settings-page * { animation: none; transition: none; }
 }
+
+/* Character group selection shares the native tag filter state. */
+body.tt-mobile-chat-shell #tt-character-groups { display: none; }
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #tt-character-groups {
+    display: flex; grid-column: 1 / -1; gap: 8px; padding: 6px 8px; min-width: 0;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] #rm_button_bar,
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] .rm_tag_controls:not(:has(.tag:not(.tt-character-group-filter):is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"]))) { display: none; }
+body.tt-mobile-chat-shell #tt-character-groups select {
+    flex: 1; min-width: 0; max-width: 100%; min-height: 44px; margin: 0; padding: 8px 12px;
+    color: var(--tt-bar-text); background: var(--tt-bar); border: 1px solid #ffffff50; border-radius: 12px; font: inherit;
+}
+body.tt-mobile-chat-shell #tt-character-groups button {
+    flex: 0 0 auto; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 12px;
+    color: var(--tt-bar-text); background: #ffffff18; font: inherit;
+}
+body.tt-mobile-chat-shell #tag_view_list[data-character-groups] :is(.drag-handle, .tag_as_folder, .eye-toggle, .tag_view_color_picker, .tag_view_prune, .tag_view_backup, .tag_view_restore) { display: none; }
+body.tt-mobile-chat-shell #tag_view_list[data-character-groups] .tag_view_item {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px;
+    margin-block: 8px; border: 1px solid var(--tt-line); border-radius: 14px; background: var(--tt-field);
+}
+body.tt-mobile-chat-shell #tag_view_list[data-character-groups] .tag_view_name {
+    grid-column: 1 / -1; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 10px 12px; text-align: left;
+    color: var(--tt-text); background: var(--tt-surface); border-radius: 10px; overflow-wrap: anywhere;
+}
+body.tt-mobile-chat-shell #tag_view_list[data-character-groups] :is(button, .tag_delete) { min-height: 44px; min-width: 44px; }
+body.tt-mobile-chat-shell #tag_view_list[data-character-groups] .tag_delete { color: var(--tt-danger); }
+body.tt-mobile-chat-shell .tt-group-members { min-width: 0; text-align: left; }
+body.tt-mobile-chat-shell .tt-group-members > input { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 10px 12px; border-radius: 12px; }
+body.tt-mobile-chat-shell .tt-group-member-list label {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-bottom: 1px solid var(--tt-line);
+}
+body.tt-mobile-chat-shell .tt-group-member-list label[hidden] { display: none; }
+body.tt-mobile-chat-shell .tt-group-member-list span { min-width: 0; overflow-wrap: anywhere; }

@@ -28,7 +28,6 @@ const preferenceSections = {
             { id: 'messageTokenRateEnabled' },
             { id: 'messageCacheEnabled' },
             { id: 'show_swipe_num_all_messages' },
-            { id: 'expandMessageActions' },
         ] },
         { title: 'Sending and editing', rows: [
             { id: 'send_on_enter', label: 'Send on Enter' },
