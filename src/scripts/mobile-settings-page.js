@@ -18,7 +18,7 @@ const isSensitive = element => element.type === 'password' || element.hasAttribu
  * `schema.sections` is a list, or a function of the document for pages whose
  * rows depend on native state (the API page follows the selected source).
  */
-export function renderSettingsPage({ document, schema, translate: t = text => text, openNative, save }) {
+export function renderSettingsPage({ document, schema, translate: t = text => text, openNative, openPage, save, state }) {
     const win = document.defaultView;
     const page = document.createElement('div');
     page.className = 'tt-sp';
@@ -29,9 +29,26 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         page.append(intro);
     }
     const groups = document.createElement('div');
+    const search = document.createElement('label');
+    search.className = 'tt-sp-search';
+    search.innerHTML = `${icon('search')}<input type="search" autocomplete="off" enterkeyhint="search">`;
+    const searchInput = search.querySelector('input');
+    searchInput.placeholder = t('Search this page');
+    searchInput.setAttribute('aria-label', t('Search this page'));
+    searchInput.value = state?.query || '';
+    const empty = document.createElement('p');
+    empty.className = 'tt-sp-search-empty';
+    empty.setAttribute('role', 'status');
+    empty.textContent = t('No matching settings');
+    empty.hidden = true;
+    page.append(search);
     page.append(groups);
+    page.append(empty);
     let rows = [];
+    let sections = [];
     let signature = '';
+    const nodeKeys = new WeakMap();
+    let nextNodeKey = 0;
     let timers = [];
     let saving = false;
     let disposed = false;
@@ -43,7 +60,8 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     function nativeLabel(element) {
         const labelled = (element.getAttribute('aria-labelledby') || '').split(/\s+/)
             .map(id => id && document.getElementById(id)?.textContent).filter(Boolean).join(' ');
-        const label = element.closest('label') || (element.id && document.querySelector(`label[for="${element.id}"]`));
+        if (clean(labelled)) return clean(labelled);
+        const label = element.closest('label') || element.labels?.[0];
         return [labelled, label?.textContent, element.getAttribute('aria-label'), label?.getAttribute('title'),
             element.getAttribute('title'), element.getAttribute('placeholder'), element.id]
             .map(clean).find(Boolean) || '';
@@ -51,9 +69,16 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     const labelOf = (row, element) => row.label ? t(row.label) : nativeLabel(element);
     const helpOf = (row, element) => row.help ? t(row.help) : clean((element.getAttribute('aria-describedby') || '')
         .split(/\s+/).map(id => id && document.getElementById(id)?.textContent).filter(Boolean).join(' '));
+    const controlOf = row => row.element || document.getElementById(row.id || row.action);
+    function searchText(row, sectionTitle) {
+        const element = controlOf(row);
+        const label = row.label ? t(row.label) : element ? nativeLabel(element) : row.title?.(row.pick) || '';
+        return `${t(sectionTitle)} ${label} ${row.help ? t(row.help) : ''}`.toLocaleLowerCase();
+    }
 
     // Native code often reacts asynchronously (themes, presets, connecting).
     function settle(delays = [400]) {
+        if (disposed) return;
         refresh();
         for (const timer of timers) win.clearTimeout(timer);
         timers = delays.map(delay => win.setTimeout(() => { refresh(); rebuildIfChanged(); }, delay));
@@ -501,6 +526,20 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     }
 
     function rowFor(row) {
+        if (row.page) {
+            if (!openPage) return null;
+            const node = rowButton('tt-sp-link tt-sp-destination');
+            node.dataset.ttSettingKey = `page:${row.page}:${row.anchor || ''}`;
+            node.firstElementChild.textContent = t(row.label);
+            if (row.help) {
+                const description = document.createElement('small');
+                description.textContent = t(row.help);
+                node.firstElementChild.append(description);
+            }
+            node.insertAdjacentHTML('beforeend', icon('chevron'));
+            node.addEventListener('click', () => void openPage(row.page, t(row.label), { anchor: row.anchor }));
+            return { node, sync() {} };
+        }
         if (row.pick) return pickRow(row);
         if (row.status) {
             const element = typeof row.status === 'string' ? document.querySelector(row.status) : row.status;
@@ -517,29 +556,111 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
             else if (element.type === 'range') rendered = sliderRow(row, element);
             else if (TEXT_TYPES.has(element.type)) rendered = textRow(row, element);
         }
-        if (rendered) rendered.controlId = element.id;
+        if (rendered) {
+            rendered.controlId = element.id;
+            rendered.node.dataset.ttSettingKey = element.id;
+        }
         return rendered;
     }
 
-    const currentSections = () => typeof schema.sections === 'function' ? schema.sections(document) : schema.sections;
-    const keyOf = sections => sections.map(section => `${section.title}:${section.rows
-        .map(row => row.element?.id || row.element?.className || row.pick?.dataset?.avatarId || row.key || row.action || row.status || row.id).join(',')}`).join('|');
+    const currentSections = () => [
+        ...(typeof schema.sections === 'function' ? schema.sections(document) : schema.sections),
+        ...(openPage && schema.related?.length ? [{ title: 'Related settings', rows: schema.related }] : []),
+    ];
+    function keyOf(definitions) {
+        return definitions.map(section => `${section.title}:${section.rows.map(row => {
+            if (row.page) return `${row.page}:${row.anchor || ''}:${row.label}`;
+            // Fixed controls already have stable IDs; list rows and dynamically
+            // supplied controls must rebuild when their native node is replaced.
+            const node = row.element || row.pick || (typeof row.status === 'object' ? row.status : null);
+            if (!node) return row.id || row.action || row.status || '';
+            if (!nodeKeys.has(node)) nodeKeys.set(node, ++nextNodeKey);
+            return nodeKeys.get(node);
+        }).join(',')}`).join('|');
+    }
 
-    function build(sections) {
+    // Only presentation state is retained. Values still come from native controls.
+    function getState() {
+        return { query: searchInput.value, openSections: sections.filter(section => section.node.tagName === 'DETAILS' && (section.searchOpen ?? section.node.open))
+            .map(section => section.title) };
+    }
+
+    function fillSection(section) {
+        if (section.built) {
+            for (const row of section.rows) row.sync();
+            return;
+        }
+        const built = section.definitions.map(definition => {
+            const row = rowFor(definition);
+            if (row) row.searchText = searchText(definition, section.title);
+            return row;
+        }).filter(Boolean);
+        section.built = true;
+        section.rows = built;
+        section.content.append(...built.map(row => row.node));
+        rows.push(...built);
+        for (const row of built) row.sync();
+    }
+
+    function filterSections() {
+        const query = searchInput.value.trim().toLocaleLowerCase();
+        let found = false;
+        for (const section of sections) {
+            // Index labels/help, never values or credentials.
+            const matches = section.definitions.map(row => !query || searchText(row, section.title).includes(query));
+            const visible = matches.some(Boolean);
+            section.node.hidden = !visible;
+            found ||= visible;
+            if (query && visible || section.node.tagName !== 'DETAILS' || section.node.open) fillSection(section);
+            if (section.built) {
+                // Only rendered controls participate in row filtering.
+                for (const row of section.rows) row.node.hidden = Boolean(query) && !row.searchText.includes(query);
+            }
+            if (section.node.tagName === 'DETAILS') {
+                if (query) {
+                    section.node.open = visible;
+                } else if (section.searchOpen !== undefined) {
+                    section.node.open = section.searchOpen;
+                    section.searchOpen = undefined;
+                }
+            }
+        }
+        empty.hidden = found;
+    }
+
+    searchInput.addEventListener('input', () => {
+        for (const section of sections) {
+            if (section.node.tagName === 'DETAILS' && section.searchOpen === undefined) section.searchOpen = section.node.open;
+        }
+        filterSections();
+    });
+
+    function build(definitions, presentation = getState()) {
         const focused = rows.find(row => row.node.contains(document.activeElement));
         const controlId = focused?.controlId;
         const nestedTag = document.activeElement === focused?.node ? null : document.activeElement?.tagName;
-        signature = keyOf(sections);
+        signature = keyOf(definitions);
         rows = [];
+        sections = [];
         groups.replaceChildren();
-        for (const section of sections) {
-            const built = section.rows.map(rowFor).filter(Boolean);
-            if (!built.length) continue;
+        for (const section of definitions) {
+            const available = section.rows.filter(row => row.page ? openPage : row.pick
+                || (typeof row.status === 'string' ? document.querySelector(row.status) : row.status) || controlOf(row));
+            if (!available.length) continue;
             const group = document.createElement(section.collapsed ? 'details' : 'section');
             group.className = 'tt-sp-group';
             const heading = document.createElement(section.collapsed ? 'summary' : 'h2');
             heading.textContent = t(section.title);
-            group.append(heading, ...built.map(row => row.node));
+            const content = document.createElement('div');
+            group.append(heading, content);
+            const entry = { title: section.title, definitions: available, node: group, content, rows: [], built: false };
+            sections.push(entry);
+            if (section.collapsed) {
+                group.open = presentation.openSections?.includes(section.title) || false;
+                group.addEventListener('toggle', () => {
+                    if (!disposed && sections.includes(entry) && group.open) fillSection(entry);
+                });
+            }
             if (section.note) {
                 const note = document.createElement('p');
                 note.className = 'tt-sp-note';
@@ -547,8 +668,14 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
                 group.append(note);
             }
             groups.append(group);
-            rows.push(...built);
         }
+        searchInput.value = presentation.query || '';
+        if (searchInput.value) {
+            for (const section of sections) {
+                if (section.node.tagName === 'DETAILS') section.searchOpen = section.node.open;
+            }
+        }
+        filterSections();
         refresh();
         if (controlId) {
             const replacement = rows.find(row => row.controlId === controlId)?.node;
@@ -573,22 +700,28 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         const footer = document.createElement('p');
         footer.className = 'tt-sp-footer';
         footer.textContent = t(schema.footer || 'Custom CSS, STscript, auto-continue and other advanced options.');
-        page.append(group, footer);
+        if (schema.nativeFirst) page.insertBefore(group, groups);
+        else page.append(group);
+        page.append(footer);
     }
     page.append(sheet);
 
     function refresh() {
-        for (const row of rows) row.sync();
+        for (const section of sections) {
+            if (section.node.hidden || section.node.tagName === 'DETAILS' && !section.node.open) continue;
+            for (const row of section.rows) if (!row.node.hidden) row.sync();
+        }
     }
     function onNativeControlChange(event) {
         if (event.target?.id && rows.some(row => row.controlId === event.target.id)) refresh();
     }
     document.addEventListener('change', onNativeControlChange);
-    build(currentSections());
+    build(currentSections(), state || {});
     return {
         element: page,
         refresh() { refresh(); rebuildIfChanged(); },
         closeSheet,
+        getState,
         dispose() {
             disposed = true;
             for (const timer of timers) win.clearTimeout(timer);

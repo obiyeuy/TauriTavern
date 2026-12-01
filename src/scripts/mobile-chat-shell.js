@@ -2,6 +2,7 @@ import { mobileChatIcon as icon } from './mobile-chat-icons.js';
 import { syncAttribute, syncBooleanProperty, syncText } from './mobile-chat-dom.js';
 import { renderSettingsPage } from './mobile-settings-page.js';
 import { isComposingKeyboardEvent } from './util/keyboard-event.js';
+import { mobileSettingsNavigation } from './mobile-settings-schema.js';
 
 /**
  * Mobile navigation owns presentation only. Native drawers and chat history own
@@ -50,7 +51,13 @@ export function installMobileChatShell({
         else button.dataset.ttShortcut = target;
         button.innerHTML = `${icon(glyph)}<span></span>`;
         button.querySelector('span').textContent = t(label);
-        button.addEventListener('click', () => void (kind === 'route' ? navigate(target) : openPanel(target, t(label))));
+        button.addEventListener('click', () => {
+            if (kind === 'route' && view === target && routeReady) {
+                setNavigation(false, { restoreFocus: true });
+                return;
+            }
+            void (kind === 'route' ? navigate(target) : openPanel(target, t(label)));
+        });
         routeList.append(button);
     }
     const drawerProfile = document.createElement('div');
@@ -71,18 +78,7 @@ export function installMobileChatShell({
     more.hidden = true;
     more.setAttribute('aria-label', t('Settings'));
     more.tabIndex = -1;
-    const panels = [
-        ['rm_api_block', 'API Connections', 'Choose your connection and model.', 'connection', 'Connection and model'],
-        ['left-nav-panel', 'AI Response Configuration', 'Presets and generation parameters.', 'sliders', 'Connection and model'],
-        ['AdvancedFormatting', 'Advanced Formatting', 'Context and prompt formatting.', 'format', 'Connection and model'],
-        ['WorldInfo', 'World Info', 'Manage lorebooks and character knowledge.', 'book', 'Stories and characters'],
-        ['PersonaManagement', 'Persona Management', 'Choose who you are in the chat.', 'user', 'Stories and characters'],
-        ['right-nav-panel', 'Character Management', 'Import, export and edit character cards.', 'users', 'Stories and characters'],
-        ['rm_extensions_block', 'Extensions', 'Regex, assistants and installed extensions.', 'puzzle', 'Stories and characters'],
-        ['user-settings-block', 'User Settings', 'Theme, appearance and chat preferences.', 'settings', 'Appearance and app'],
-        ['Backgrounds', 'Backgrounds', 'Choose a chat wallpaper.', 'image', 'Appearance and app'],
-        ['app-settings', 'TauriTavern Settings', 'App performance, data migration and backups.', 'phone', 'Appearance and app'],
-    ];
+    const panels = mobileSettingsNavigation;
     const settingsIntro = document.createElement('div');
     settingsIntro.className = 'tt-settings-profile';
     settingsIntro.innerHTML = `<span class="tt-settings-avatar" aria-hidden="true">${icon('chat')}</span><div><strong>TauriTavern</strong><small></small></div>`;
@@ -96,7 +92,7 @@ export function installMobileChatShell({
     more.append(settingsSearch);
     let section;
     let previousGroup;
-    for (const [id, label, description, glyph, group] of panels) {
+    for (const { id, title: label, description, icon: glyph, group } of panels) {
         if (group !== previousGroup) {
             const heading = document.createElement('h2');
             heading.textContent = t(group);
@@ -109,6 +105,7 @@ export function installMobileChatShell({
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.ttPanel = id;
+        button.dataset.ttSettingKey = id;
         button.innerHTML = `<span class="tt-settings-icon" data-icon="${glyph}">${icon(glyph)}</span><span class="tt-settings-copy"><strong></strong><small></small></span>${icon('chevron')}`;
         button.querySelector('strong').textContent = t(label);
         button.querySelector('small').textContent = t(description);
@@ -185,6 +182,8 @@ export function installMobileChatShell({
     let searchingRoles = false;
     let panelTitle = '';
     let panelId = '';
+    let panelAnchor = '';
+    let routeReady = false;
     const trail = [];
     let operation = 0;
     let disposed = false;
@@ -261,6 +260,7 @@ export function installMobileChatShell({
         if (target.view !== 'roles') closeRoleSearch({ render: false });
         view = target.view;
         panelId = target.panelId || '';
+        panelAnchor = target.anchor || '';
         panelTitle = target.title || '';
         setActions(false);
     }
@@ -283,7 +283,7 @@ export function installMobileChatShell({
             : view === 'panel' || view === 'page' ? panelTitle : t(routes.find(([route]) => route === view)[1]));
         syncText(subtitle, view === 'chat' ? chat.status : view === 'roles'
             ? t('Your characters, one conversation away') : view === 'history'
-                ? chat.title : view === 'panel' ? t(panels.find(([id]) => id === panelId)?.[2] || '') : '');
+                ? chat.title : view === 'panel' ? t(panels.find(panel => panel.id === panelId)?.description || '') : '');
         // Telegram turns the app bar itself into the search field.
         const searching = view === 'roles' && searchingRoles;
         syncBooleanProperty(backButton, 'hidden', view === 'roles' && !searching);
@@ -364,20 +364,37 @@ export function installMobileChatShell({
 
     // Some native lists (personas) render only when their drawer opens; let
     // the runtime fill them before the page mirrors them.
-    async function showSettingsPage(id, signal) {
-        await preparePage(id, signal);
+    async function showSettingsPage(id, signal, state) {
+        const schema = settingsPages[id];
+        const nativePanel = schema.nativePanel || id;
+        await preparePage(nativePanel, signal);
         if (signal?.aborted) return;
         settingsPage = renderSettingsPage({
-            document, schema: settingsPages[id], translate: t,
+            document, schema, translate: t, state,
             save: saveSettings,
-            openNative: () => openPanel(`native:${id}`, panelTitle),
+            openNative: () => openPanel(`native:${nativePanel}`, panelTitle),
+            openPage: openPanel,
         });
         pageSection.replaceChildren(settingsPage.element);
         pageSection.scrollTop = 0;
     }
 
+    function scrollContainer() {
+        if (view === 'page') return pageSection;
+        if (view === 'more') return more;
+        if (view === 'roles') return document.getElementById('rm_print_characters_block');
+        if (view === 'chat') return document.getElementById('chat');
+        if (view === 'history') return document.getElementById('select_chat_div');
+        const panel = document.getElementById(panelId.replace(/^native:/, ''))
+            || document.querySelector('#top-settings-holder > .drawer > .drawer-content.openDrawer');
+        return panel?.querySelector('.scrollableInner') || panel;
+    }
+
     function currentRoute() {
-        return { view, panelId, title: panelTitle };
+        return { view, panelId, title: panelTitle, anchor: panelAnchor,
+            scrollTop: scrollContainer()?.scrollTop || 0,
+            focusKey: document.activeElement?.closest('[data-tt-setting-key]')?.dataset.ttSettingKey,
+            settingsState: settingsPage?.getState() };
     }
 
     function canOpen(target) {
@@ -393,7 +410,8 @@ export function installMobileChatShell({
         if (disposed) return;
         const previous = currentRoute();
         const previousTrail = [...trail];
-        const changed = previous.view !== target.view || previous.panelId !== (target.panelId || '');
+        const changed = previous.view !== target.view || previous.panelId !== (target.panelId || '') || previous.anchor !== (target.anchor || '');
+        routeReady = false;
         if (changed && history === 'back') trail.pop();
         else if (changed && history === 'push') {
             if (target.view === 'roles') trail.length = 0;
@@ -412,8 +430,8 @@ export function installMobileChatShell({
         changeView(target, direction);
         const action = target.view === 'roles' ? showCharacters
             : target.view === 'history' ? showHistory
-                : target.view === 'panel' ? signal => showPanel(target.panelId, signal)
-                    : target.view === 'page' ? signal => showSettingsPage(target.panelId, signal) : null;
+                : target.view === 'panel' ? signal => showPanel(target.panelId, signal, { anchor: target.anchor })
+                    : target.view === 'page' ? signal => showSettingsPage(target.panelId, signal, target.settingsState) : null;
         message(action ? t('Loading…') : '');
         pageSection.setAttribute('aria-busy', String(target.view === 'page'));
         render();
@@ -422,8 +440,14 @@ export function installMobileChatShell({
             if (disposed || ticket !== operation) return;
             message('');
             pageSection.setAttribute('aria-busy', 'false');
+            routeReady = true;
             render();
-            if (changed) title.focus({ preventScroll: true });
+            const scroller = scrollContainer();
+            if (scroller && !target.anchor) scroller.scrollTop = target.scrollTop || 0;
+            const restored = target.focusKey && [...document.querySelectorAll('[data-tt-setting-key]')]
+                .find(node => node.dataset.ttSettingKey === target.focusKey && !node.closest('[hidden]'));
+            if (restored) restored.focus({ preventScroll: true });
+            else if (changed && !target.anchor) title.focus({ preventScroll: true });
         } catch (error) {
             if (disposed || ticket !== operation || request.signal.aborted) return;
             pageSection.setAttribute('aria-busy', 'false');
@@ -445,8 +469,11 @@ export function installMobileChatShell({
         await present({ view: target }, { direction });
     }
 
-    async function openPanel(id, label) {
+    async function openPanel(id, label, options = {}) {
         if (disposed) return;
+        const destination = panels.find(panel => panel.id === id);
+        const anchor = options.anchor || destination?.anchor;
+        id = destination?.target || id;
         if (id === 'app-settings') {
             if (view !== 'more') await navigate('more');
             const signal = controller?.signal;
@@ -460,7 +487,7 @@ export function installMobileChatShell({
             await present({ view: 'page', panelId: id, title: label });
             return;
         }
-        await present({ view: 'panel', panelId: id, title: label });
+        await present({ view: 'panel', panelId: id, title: label, anchor });
     }
 
     function back() {
