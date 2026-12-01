@@ -9,7 +9,7 @@ import { DYNAMIC_THEME_CHANGED_EVENT } from '../dynamic-theme/constants.js';
 import { createBoundedChatSurface } from './bounded-chat-surface.js';
 import { createChatSurfaceController } from './chat-surface-controller.js';
 import { isChatVirtualizationEnabled } from './chat-virtualization-state.js';
-import { createContentPreparation } from './content-preparation.js';
+import { contentVersion, createContentPreparation } from './content-preparation.js';
 import {
     getChatSurfaceParticipantRegistry,
     installChatSurfaceController,
@@ -110,6 +110,33 @@ export function installChatSurfaceRuntime({
         }
     }
 
+    /** @param {any[]} messages @param {number[]} messageIds */
+    async function prepareCurrentMaterialization(messages, messageIds) {
+        const initialStructure = activeController.snapshot().structure;
+        const messageCount = messages.length;
+        const entries = messageIds.map(messageId => ({
+            messageId,
+            message: messages[messageId],
+            version: contentVersion(messages[messageId]),
+        }));
+        const ownsMessages = (structure = initialStructure) => (
+            activeController.snapshot().structure === structure
+            && getMessages() === messages
+            && messages.length === messageCount
+            && entries.every(({ messageId, message }) => messages[messageId] === message)
+        );
+        const sourceIsCurrent = () => (
+            ownsMessages() && entries.every(({ message, version }) => contentVersion(message) === version)
+        );
+        try {
+            const options = await prepareMaterializeOptions({ messages, messageIds });
+            return sourceIsCurrent() ? { options, ownsMessages } : null;
+        } catch (error) {
+            if (sourceIsCurrent()) throw error;
+            return null;
+        }
+    }
+
     async function refreshContent() {
         const messages = getMessages();
         const canRefresh = (/** @type {any} */ message, /** @type {HTMLElement | null} */ element) => element
@@ -119,12 +146,13 @@ export function installChatSurfaceRuntime({
             .map(messageId => ({ messageId, message: messages[messageId] }))
             .filter(({ messageId, message }) => canRefresh(message, activeController.getMessageElement(messageId)));
         const messageIds = entries.map(entry => entry.messageId);
-        const contents = await prepareMaterializeOptions({ messages, messageIds });
+        const prepared = await prepareCurrentMaterialization(messages, messageIds);
+        if (!prepared) return;
         for (const { messageId, message } of entries) {
             const element = activeController.getMessageElement(messageId);
             // A display refresh never replaces an editor or a superseded message.
             if (getMessages()[messageId] !== message || !canRefresh(message, element)) continue;
-            activeController.updateContent(element, prepareContentTransaction(element, contents.get(messageId).messageHtml));
+            activeController.updateContent(element, prepareContentTransaction(element, prepared.options.get(messageId).messageHtml));
             refreshMessageDetails(element);
         }
         await contentPreparation.ready(messageIds);
@@ -187,50 +215,45 @@ export function installChatSurfaceRuntime({
     } = {}) {
         const managed = isBoundedView();
         const mountedBefore = activeController.getMountedMessageIds();
-        const replaceMessageIds = mountedBefore.filter(
+        const nextIds = managed ? [] : mountedBefore.length === 0
+            ? Array.from({ length: Math.max(0, messages.length - startIndex) }, (_value, index) => startIndex + index)
+            : mountedBefore.filter(messageId => messageId < messages.length);
+        const replaceMessageIds = (managed ? mountedBefore : nextIds).filter(
             messageId => messageId >= startIndex && messageId < messages.length,
         );
-
+        const messageIds = managed ? [...new Set([
+            ...replaceMessageIds,
+            ...bounded.materializationCandidates(messages.length),
+        ])] : replaceMessageIds;
+        const prepared = await prepareCurrentMaterialization(messages, messageIds);
+        const notCommitted = () => Object.freeze({ committed: false, bounded: managed, replaceMessageIds: [] });
+        if (!prepared) return notCommitted();
+        const materializeOptionsByMessageId = prepared.options;
+        prepareRuntimeAdmission(managed);
         if (managed) {
-            const materializeOptionsByMessageId = await prepareMaterializeOptions({
-                messages,
-                messageIds: [...new Set([
-                    ...replaceMessageIds,
-                    ...bounded.materializationCandidates(messages.length),
-                ])],
-            });
-            prepareRuntimeAdmission(managed);
             if (bounded.snapshot().state === 'inactive') {
                 bounded.open({ messages, materializeOptionsByMessageId });
             } else {
                 bounded.reconcile({ messages, replaceMessageIds, materializeOptionsByMessageId });
             }
-            await contentPreparation.ready(activeController.getMountedMessageIds());
-            return Object.freeze({
-                bounded: true,
-                mountedCount: activeController.getMountedMessageIds().length,
+        } else {
+            activeController.reconcile({
+                indices: nextIds,
+                messages,
                 replaceMessageIds,
+                frontendSourceHandoffEvent,
+                materializeOptionsByMessageId,
             });
         }
-
-        const mountedIds = activeController.getMountedMessageIds();
-        const nextIds = mountedIds.length === 0
-            ? Array.from({ length: Math.max(0, messages.length - startIndex) }, (_value, index) => startIndex + index)
-            : mountedIds.filter(messageId => messageId < messages.length);
-        const replacements = nextIds.filter(messageId => messageId >= startIndex);
-        const materializeOptionsByMessageId = await prepareMaterializeOptions({ messages, messageIds: replacements });
-        prepareRuntimeAdmission(managed);
-        activeController.reconcile({
-            indices: nextIds,
-            messages,
-            replaceMessageIds: replacements,
-            frontendSourceHandoffEvent,
-            materializeOptionsByMessageId,
-        });
+        const committedStructure = activeController.snapshot().structure;
         await contentPreparation.ready(activeController.getMountedMessageIds());
+        // Processors own their accepted content version and may normalize raw text.
+        if (!prepared.ownsMessages(committedStructure)) return notCommitted();
         return Object.freeze({
-            bounded: false,
-            replaceMessageIds: replacements,
+            committed: true,
+            bounded: managed,
+            mountedCount: activeController.getMountedMessageIds().length,
+            replaceMessageIds,
         });
     }
 

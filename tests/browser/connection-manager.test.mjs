@@ -485,4 +485,109 @@ describe('Connection Manager reports the result of its own application', { concu
             }
         });
     }
+
+    const missingPreset = 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz';
+    async function preparePresetProfile(name) {
+        const main = getModule('script.js').namespace;
+        const openai = getModule('scripts/openai.js').namespace;
+        const settings = {
+            ...openai.oai_settings, chat_completion_source: 'custom', custom_api_format: 'openai_compat',
+            preset_settings_openai: 'KnownPreset', temp_openai: 0.37, bind_preset_to_connection: false,
+        };
+        await main.withConnectionValidationSuspended('Preparing preset result fixture', () => {
+            openai.loadOpenAISettings({
+                openai_setting_names: ['KnownPreset', 'AlternativePreset'],
+                openai_settings: [0.37, 1.25].map(temperature => JSON.stringify(openai.getChatCompletionPreset({
+                    ...settings, temp_openai: temperature,
+                }))),
+            }, settings);
+        });
+        const profile = await reset(name);
+        return { main, openai, profile };
+    }
+
+    test('a missing public preset returns empty while getter and exact or fuzzy application keep their behavior', async () => {
+        const { main, openai } = await preparePresetProfile('PublicPresetResult');
+        await main.withConnectionValidationSuspended('Checking public preset results', async () => {
+            assert.equal((await execute(`/preset ${missingPreset}`)).pipe, '');
+            assert.equal((await execute('/preset')).pipe, 'KnownPreset');
+            assert.equal(openai.oai_settings.temp_openai, 0.37);
+            assert.deepEqual(notices.error, []);
+            assert.deepEqual(notices.warning, []);
+            assert.equal((await execute('/preset   aLtErNaTiVePrEsEt  ')).pipe, 'AlternativePreset');
+            assert.equal(openai.oai_settings.temp_openai, 1.25);
+            assert.equal((await execute('/preset')).pipe, 'AlternativePreset');
+            assert.equal((await execute('/preset KnownPreset')).pipe, 'KnownPreset');
+            assert.equal(openai.oai_settings.temp_openai, 0.37);
+            assert.equal((await execute('/preset AlternativePrese')).pipe, 'AlternativePreset');
+            assert.equal(openai.oai_settings.temp_openai, 1.25);
+
+            window.jQuery('#settings_preset_openai').empty();
+            assert.equal((await execute(`/preset ${missingPreset}`)).pipe, '');
+            assert.equal((await execute('/preset')).pipe, '');
+        });
+    });
+
+    for (const action of ['selection', 'reload', 'command']) {
+        test(`${action} stops at a missing preset and applies once after its correction`, async () => {
+            const name = `MissingPreset-${action}`;
+            const { openai, profile } = await preparePresetProfile(name);
+            profile.preset = missingPreset;
+            profile['api-url'] = 'https://target.example.test/v1';
+            profile['start-reply-with'] = 'Applied after preset matches';
+            const keyWrites = [];
+            rotate = async request => {
+                keyWrites.push(request);
+                return window.Response.json({ ok: true });
+            };
+            const apply = () => {
+                if (action === 'command') return execute(`/profile timeout=0 ${name}`);
+                if (action === 'selection') return profiles.dispatchEvent(new window.Event('change', { bubbles: true }));
+                return window.document.getElementById('reload_connection_profile').click();
+            };
+            if (action === 'command') {
+                await assert.rejects(apply(), /\/preset/);
+                assert.deepEqual(notices.error, [], 'The awaited caller owns the application failure');
+            } else {
+                outcome = Promise.withResolvers();
+                apply();
+                await outcome.promise;
+                await setImmediate();
+                assert.equal(notices.error.length, 1);
+                assert.match(notices.error[0], /\/preset/);
+            }
+            assert.equal((await execute('/preset')).pipe, 'KnownPreset');
+            assert.equal(openai.oai_settings.custom_url, 'https://api.example.test/v1');
+            assert.equal(power_user.user_prompt_bias, 'Preserve');
+            assert.equal(secrets.secret_state[key].find(item => item.active)?.id, 'original-key');
+            assert.deepEqual(keyWrites, []);
+            assert.deepEqual(statusRequests, []);
+            assert.deepEqual(loaded, []);
+            assert.deepEqual(notices.success, []);
+            assert.deepEqual(notices.warning, []);
+            assert.equal(spinner.classList.contains('hidden'), true);
+
+            profile.preset = 'KnownPreset';
+            notices.error.length = 0;
+            if (action === 'command') {
+                assert.equal((await apply()).pipe, name);
+            } else {
+                outcome = Promise.withResolvers();
+                apply();
+                await outcome.promise;
+            }
+            await statusStarted.promise;
+            await setImmediate();
+            assert.equal((await execute('/preset')).pipe, 'KnownPreset');
+            assert.equal(openai.oai_settings.custom_url, 'https://target.example.test/v1');
+            assert.equal(power_user.user_prompt_bias, 'Applied after preset matches');
+            assert.equal(secrets.secret_state[key].find(item => item.active)?.id, 'target-key');
+            assert.equal(keyWrites.length, 1);
+            assert.equal(statusRequests.length, 1);
+            assert.deepEqual(loaded, [name]);
+            assert.deepEqual(notices.error, []);
+            assert.equal(notices.success.length, action === 'reload' ? 1 : 0);
+            assert.equal(spinner.classList.contains('hidden'), true);
+        });
+    }
 });
