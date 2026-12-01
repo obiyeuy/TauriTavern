@@ -7,7 +7,7 @@ import {
     assertCommittedResidencies,
     assertResidencyContents,
     closeMessageResidencies,
-    createMessageResidency,
+    materializeMessageResidency,
     requireMessageContent,
 } from './message-residency.js';
 import { createMessageContentReconciler } from './message-content-reconciler.js';
@@ -30,27 +30,10 @@ function errorWithCause(message, cause) {
     return error;
 }
 
-/** @param {any} result */
-function normalizeMaterializedElement(result) {
-    const element = result instanceof HTMLElement ? result : result?.[0];
-    if (!(element instanceof HTMLElement) || !element.matches('.mes')) {
-        throw new Error('ChatSurface materializer must return a .mes HTMLElement');
-    }
-    if (element.isConnected || element.parentNode !== null) {
-        throw new Error('ChatSurface materializer must return a parentless .mes element');
-    }
-    return element;
-}
-
 /**
  * @param {{
  *   getMessages: () => any[];
- *   materializeMessage: (input: {
- *     message: any;
- *     messageId: number;
- *     frontendSourceHandoffEvent: string | null;
- *     materializeOptions: any;
- *   }) => any;
+ *   materializeMessage: import('./message-residency.js').MessageMaterializer;
  *   domAdapter: ChatDomAdapter;
  *   scrollAdapter: ReturnType<import('../../adapters/chat-surface/chat-scroll-adapter.js').createChatScrollAdapter>;
  *   participantRegistry: ReturnType<import('./participant-registry.js').createChatSurfaceParticipantRegistry>;
@@ -296,20 +279,14 @@ export function createChatSurfaceController({
                     continue;
                 }
 
-                const element = normalizeMaterializedElement(materializeMessage({
-                    message,
-                    messageId,
-                    frontendSourceHandoffEvent,
-                    materializeOptions: materializeOptionsByMessageId.get(messageId),
-                }));
-                const content = requireMessageContent(element);
-                const record = createMessageResidency({
+                const record = materializeMessageResidency({
                     mountKey,
                     messageId,
                     message,
-                    element,
-                    content,
-                });
+                    frontendSourceHandoffEvent,
+                    materializeOptions: materializeOptionsByMessageId.get(messageId),
+                }, materializeMessage);
+                const { element, contentElement: content } = record;
                 const item = {
                     record,
                     context: createDetachedParticipantContext(record, content),
@@ -429,6 +406,7 @@ export function createChatSurfaceController({
     function snapshot() {
         return Object.freeze({
             messageCount: structure.keys.length,
+            structure,
             projection,
             mounted: Object.freeze([...residencies.values()].map(record => Object.freeze({
                 mountKey: record.mountKey,

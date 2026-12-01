@@ -15,7 +15,7 @@ register(`data:text/javascript,${encodeURIComponent(`
 
 const { installChatSurfaceRuntime } = await import('../src/tauri/main/services/chat-surface/install.js');
 
-test('bounded redraw follows the remaining messages after deletions', async () => {
+test('bounded redraw follows the remaining messages after deletions', async t => {
     const dom = installFakeDom();
     try {
         initializeChatVirtualization({ chat_virtualization_enabled: true });
@@ -24,11 +24,19 @@ test('bounded redraw follows the remaining messages after deletions', async () =
         root.id = 'chat';
         root._setRect({ width: 800, height: 600 });
         document.body.append(root);
+        let heldPreparation;
         const surface = installChatSurfaceRuntime({
             root,
             getMessages: () => messages,
             async prepareMaterializeOptions({ messages, messageIds }) {
-                return new Map(messageIds.map(id => [id, { text: messages[id].mes }]));
+                const options = new Map(messageIds.map(id => [id, { text: messages[id].mes }]));
+                if (heldPreparation) {
+                    const gate = heldPreparation;
+                    heldPreparation = null;
+                    gate.entered.resolve();
+                    await gate.released.promise;
+                }
+                return options;
             },
             materializeMessage({ messageId, materializeOptions }) {
                 const element = document.createElement('div');
@@ -55,6 +63,22 @@ test('bounded redraw follows the remaining messages after deletions', async () =
             );
         }
         surface.resetEpoch();
+        await t.test('pending bounded formatting cannot mount a departed chat', async () => {
+            messages.push({ mes: 'departed' });
+            const gate = { entered: Promise.withResolvers(), released: Promise.withResolvers() };
+            heldPreparation = gate;
+            const pending = surface.render();
+            await gate.entered.promise;
+            surface.resetEpoch();
+            messages.splice(0, messages.length, { mes: 'current' });
+            gate.released.resolve();
+            await pending;
+            assert.equal(root.querySelectorAll(':scope > .mes').length, 0,
+                'The original bounded preparation must not mount into the new epoch');
+            await surface.render();
+            assert.equal(root.querySelector('.mes_text').textContent, 'current');
+            surface.resetEpoch();
+        });
     } finally {
         dom.cleanup();
     }

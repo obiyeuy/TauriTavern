@@ -8592,7 +8592,7 @@ dependencies = [
 
 [[package]]
 name = "tauritavern"
-version = "2.4.1"
+version = "2.4.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -8659,7 +8659,6 @@ dependencies = [
  "webkit2gtk",
  "webview2-com",
  "windows 0.62.2",
- "zip",
 ]
 
 [[package]]

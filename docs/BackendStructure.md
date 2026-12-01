@@ -89,7 +89,7 @@ src-tauri/
 | `tt-adapter-extension` | third-party extension 发现、安装、版本检查、更新、分支查询/切换、删除与移动；Gitoxide smart HTTP 与 embedded worktree |
 | `tt-adapter-workspace-shell` | Bashkit（含 jq/Python）与 QuickJS 执行；受限 `WorkspaceFs` 适配 |
 | `tt-adapter-sync` | LAN Sync、TT-Sync v2 runtime、stores、client/server、sync jobs |
-| `tt-adapter-archive` | data archive import/export executor、archive path safety |
+| `tt-adapter-archive` | data archive import/export executor、diagnostic ZIP export、archive path safety |
 
 ## 4. 依赖方向
 

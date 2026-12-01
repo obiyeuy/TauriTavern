@@ -919,8 +919,8 @@ async function applyBackgroundFoldersPayload(data) {
 }
 
 async function loadBackgroundsPayload() {
-    const systemBackgrounds = await fetchSystemBackgroundsPayload();
-    const [folders, metadata] = await Promise.all([
+    const [systemBackgrounds, folders, metadata] = await Promise.all([
+        fetchSystemBackgroundsPayload(),
         fetchBackgroundFoldersPayload(),
         fetchBackgroundMetadataPayload(),
     ]);

@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions as FileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-use crate::infrastructure::paths::RuntimePaths;
-use crate::infrastructure::zipkit::export_file_options;
+use crate::zipkit::export_file_options;
 use tt_domain::errors::DomainError;
 
 const BUNDLE_ROOT_DIR: &str = "tauritavern-dev-bundle";
@@ -18,11 +17,14 @@ pub struct DevLogBundleInput {
     pub readme_text: String,
     pub frontend_logs_jsonl: String,
     pub backend_logs_tail_text: String,
+    pub llm_api_index_json: String,
+    pub include_content: bool,
 }
 
 pub fn export_dev_log_bundle(
     output_path: PathBuf,
-    runtime_paths: &RuntimePaths,
+    data_root: &Path,
+    log_root: &Path,
     input: DevLogBundleInput,
 ) -> Result<PathBuf, DomainError> {
     let output_file = File::create(&output_path).map_err(|error| {
@@ -78,70 +80,77 @@ pub fn export_dev_log_bundle(
         &input.backend_logs_tail_text,
     )?;
 
-    writer
-        .add_directory(format!("{}/settings/", BUNDLE_ROOT_DIR), dir_options)
-        .map_err(|error| {
-            DomainError::InternalError(format!("Failed to add settings directory: {error}"))
-        })?;
+    add_text_file(
+        &mut writer,
+        &format!("{}/llm-api/index.json", BUNDLE_ROOT_DIR),
+        &input.llm_api_index_json,
+    )?;
 
-    let mut copy_buffer = vec![0u8; COPY_BUFFER_BYTES];
+    // Summary exports never open settings or body logs on disk.
+    if input.include_content {
+        writer
+            .add_directory(format!("{}/settings/", BUNDLE_ROOT_DIR), dir_options)
+            .map_err(|error| {
+                DomainError::InternalError(format!("Failed to add settings directory: {error}"))
+            })?;
 
-    let settings_dir = runtime_paths.data_root.join("default-user");
-    for file_name in [
-        "tauritavern-settings.json",
-        "settings.json",
-        "settings/appearance.json",
-        "settings/dynamic-theme.json",
-        "settings/presets.json",
-        "settings/layout.json",
-    ] {
-        let source_path = settings_dir.join(file_name);
-        if !source_path.is_file() {
-            continue;
+        let mut copy_buffer = vec![0u8; COPY_BUFFER_BYTES];
+
+        let settings_dir = data_root.join("default-user");
+        for file_name in [
+            "tauritavern-settings.json",
+            "settings.json",
+            "settings/appearance.json",
+            "settings/dynamic-theme.json",
+            "settings/presets.json",
+            "settings/layout.json",
+        ] {
+            let source_path = settings_dir.join(file_name);
+            if !source_path.is_file() {
+                continue;
+            }
+
+            let zip_path = format!("{}/settings/{}", BUNDLE_ROOT_DIR, file_name);
+            add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
         }
 
-        let zip_path = format!("{}/settings/{}", BUNDLE_ROOT_DIR, file_name);
-        add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
-    }
+        for source_path in
+            list_log_root_files(log_root, |name| name.starts_with("tauritavern.log"))?
+        {
+            let file_name = source_path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .ok_or_else(|| {
+                    DomainError::InvalidData(format!(
+                        "Invalid backend log file name: {}",
+                        source_path.display()
+                    ))
+                })?;
 
-    for source_path in list_log_root_files(&runtime_paths.log_root, |name| {
-        name.starts_with("tauritavern.log")
-    })? {
-        let file_name = source_path
-            .file_name()
-            .and_then(|value| value.to_str())
-            .ok_or_else(|| {
-                DomainError::InvalidData(format!(
-                    "Invalid backend log file name: {}",
-                    source_path.display()
-                ))
+            let zip_path = format!("{}/backend/{}", BUNDLE_ROOT_DIR, file_name);
+            add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
+        }
+
+        writer
+            .add_directory(format!("{}/llm-api/", BUNDLE_ROOT_DIR), dir_options)
+            .map_err(|error| {
+                DomainError::InternalError(format!("Failed to add llm-api directory: {error}"))
             })?;
 
-        let zip_path = format!("{}/backend/{}", BUNDLE_ROOT_DIR, file_name);
-        add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
-    }
+        for source_path in list_log_root_files(log_root, |name| name.starts_with("llm-api-"))? {
+            let file_name = source_path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .ok_or_else(|| {
+                    DomainError::InvalidData(format!(
+                        "Invalid LLM API log file name: {}",
+                        source_path.display()
+                    ))
+                })?;
 
-    writer
-        .add_directory(format!("{}/llm-api/", BUNDLE_ROOT_DIR), dir_options)
-        .map_err(|error| {
-            DomainError::InternalError(format!("Failed to add llm-api directory: {error}"))
-        })?;
-
-    for source_path in
-        list_log_root_files(&runtime_paths.log_root, |name| name.starts_with("llm-api-"))?
-    {
-        let file_name = source_path
-            .file_name()
-            .and_then(|value| value.to_str())
-            .ok_or_else(|| {
-                DomainError::InvalidData(format!(
-                    "Invalid LLM API log file name: {}",
-                    source_path.display()
-                ))
-            })?;
-
-        let zip_path = format!("{}/llm-api/{}", BUNDLE_ROOT_DIR, file_name);
-        add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
+            let zip_path = format!("{}/llm-api/{}", BUNDLE_ROOT_DIR, file_name);
+            add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
+        }
     }
 
     let mut buffered_output = writer.finish().map_err(|error| {
@@ -276,4 +285,64 @@ fn list_log_root_files(
         left_name.cmp(&right_name)
     });
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn technical_report_requires_opt_in_to_read_private_content() {
+        let root = std::env::temp_dir().join(format!("tt-dev-bundle-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("data/default-user")).unwrap();
+        fs::create_dir_all(root.join("logs")).unwrap();
+        let settings = root.join("data/default-user/settings.json");
+        let secret = root.join("data/default-user/secrets.json");
+        fs::write(&settings, "private configuration").unwrap();
+        fs::write(&secret, "api credential").unwrap();
+        fs::write(root.join("logs/llm-api-7.request.json"), "private prompt").unwrap();
+        fs::write(root.join("logs/tauritavern.log"), "private log message").unwrap();
+        fs::write(root.join("logs/unrelated.txt"), "unrelated file").unwrap();
+
+        for include_content in [false, true] {
+            let output = root.join(format!("report-{include_content}.zip"));
+            export_dev_log_bundle(
+                output.clone(),
+                &root.join("data"),
+                &root.join("logs"),
+                DevLogBundleInput {
+                    meta_json: "{\"os\":\"android\"}".into(),
+                    readme_text: "diagnostic report".into(),
+                    frontend_logs_jsonl: "{\"level\":\"error\"}".into(),
+                    backend_logs_tail_text: "{\"level\":\"warn\"}".into(),
+                    llm_api_index_json: "[{\"ok\":false,\"durationMs\":42}]".into(),
+                    include_content,
+                },
+            )
+            .unwrap();
+            let mut archive = zip::ZipArchive::new(File::open(output).unwrap()).unwrap();
+            let mut combined = String::new();
+            for i in 0..archive.len() {
+                let mut entry = archive.by_index(i).unwrap();
+                assert!(!entry.name().contains("secrets.json"));
+                assert!(!entry.name().contains("unrelated.txt"));
+                entry.read_to_string(&mut combined).unwrap();
+            }
+            assert!(combined.contains("durationMs"));
+            for private in [
+                "private configuration",
+                "private prompt",
+                "private log message",
+            ] {
+                assert_eq!(combined.contains(private), include_content);
+            }
+            assert!(!combined.contains("api credential"));
+        }
+        assert_eq!(
+            fs::read_to_string(settings).unwrap(),
+            "private configuration"
+        );
+        assert_eq!(fs::read_to_string(secret).unwrap(), "api credential");
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

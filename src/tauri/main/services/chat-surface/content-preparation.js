@@ -1,7 +1,7 @@
 // @ts-check
 
 /** @param {any} message */
-function contentVersion(message) {
+export function contentVersion(message) {
     return JSON.stringify([
         message.mes, message.swipe_id ?? 0, message.extra?.display_text,
         message.name, message.is_user, message.is_system, message.role,

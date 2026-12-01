@@ -70,3 +70,39 @@ test('Web Host distinguishes a missing chat from an empty chat file', async cont
     payload = [];
     assert.equal((await loadCharacterChatPayload(target)).length, 0);
 });
+
+test('background startup reads independent catalogues together and shares the pending payload', async context => {
+    const { window, load } = await createBrowserRuntime();
+    context.after(() => window.happyDOM.close());
+    const backgrounds = (await load('scripts/backgrounds.js')).namespace;
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const calls = [];
+    const payloads = new Map([
+        ['/api/backgrounds/all', { images: [], config: {} }],
+        ['/api/backgrounds/folders', { folders: [], imageFolderMap: {} }],
+        ['/api/image-metadata/all', { images: {} }],
+    ]);
+    const fetch = window.fetch;
+    window.fetch = async (url, options) => {
+        if (!payloads.has(url)) return fetch(url, options);
+        calls.push(url);
+        if (url === '/api/backgrounds/all') {
+            entered.resolve();
+            await release.promise;
+        }
+        return new window.Response(JSON.stringify(payloads.get(url)));
+    };
+    const pending = backgrounds.prefetchBackgrounds();
+    try {
+        await entered.promise;
+        assert.deepEqual(new Set(calls), new Set(payloads.keys()),
+            'A slow background list must not serialize the folder and metadata reads');
+        assert.equal(backgrounds.prefetchBackgrounds(), pending, 'Concurrent callers share the same original prefetch');
+    } finally {
+        release.resolve();
+        await pending;
+    }
+    await backgrounds.getBackgrounds();
+    assert.equal(calls.length, 3, 'Applying the prefetched data must not read any catalogue again');
+});

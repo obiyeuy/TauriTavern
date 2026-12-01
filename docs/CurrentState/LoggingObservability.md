@@ -44,6 +44,8 @@ LLM API logs 由 infrastructure decorator `LoggingChatCompletionRepository` 记�
 
 共同 SSE reader 在正常 EOF 没有分发过非空 payload 时返回 Transient 并记录普通 warn，包含 provider、operation、status、content_type、已读 body_len、脱敏 endpoint 与原错误。SSE body-read 失败也记录这些已知 HTTP 元数据，并保持既有 network failure 分类。两条诊断均不额外保存响应内容；已就绪的取消信号在共用流读取入口优先结束，包括取消与空响应 EOF 同时就绪的情况，不记录零 payload 失败。有效数据照常逐段分发。
 
+诊断报告通过同一个 `api.dev.exportBundle({ includeContent?: boolean })` 入口导出。默认仅包含版本、平台、日志时间／级别／来源及 API 请求的来源、模型、结果和耗时；不包含消息文本、端点 URL、本机数据目录、设置或 API 正文，也不读取相关磁盘文件。原完整日志与 API 正文仍在本机日志面板可查看，界面主动勾选后才加入导出，不自动上传。ZIP 文件 IO 在 `tt-adapter-archive::export_dev_log_bundle`，host 只拥有日志快照、Tauri staging 和交付。
+
 ## 5. 持续开发守卫
 
 `pnpm run check` 会运行 `pnpm run check:logging-boundaries`，防止以下旧边界回潮：
