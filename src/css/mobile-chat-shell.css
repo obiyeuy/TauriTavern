@@ -266,7 +266,7 @@ body.tt-mobile-chat-shell #tt-nav-chat :is(strong, small) { display: block; over
 body.tt-mobile-chat-shell #tt-nav-chat strong { font-size: 15px; font-weight: 600; }
 body.tt-mobile-chat-shell #tt-nav-chat small { margin-top: 5px; color: var(--tt-muted); font-size: 12px; font-weight: 400; }
 
-/* Chat and bubbles. Keep native editing and swipe actions available on focus. */
+/* Present the native message controls below the readable text. */
 body.tt-mobile-chat-shell #sheld {
     top: var(--tt-shell-header-height) !important; left: var(--tt-sidebar) !important; right: 0;
     width: calc(100% - var(--tt-sidebar)) !important; max-width: none; min-height: 0;
@@ -281,17 +281,23 @@ body.tt-mobile-chat-shell #chat {
     background: transparent !important; border: 0; border-radius: 0; box-shadow: none;
 }
 body.tt-mobile-chat-shell #chat .mes {
-    display: flex; position: relative; flex-direction: row; align-items: flex-start; width: 100%; max-width: none;
+    display: grid; flex: 0 0 auto; position: relative; grid-template-columns: 48px minmax(0, 1fr); align-items: start; width: 100%; max-width: none;
     min-height: 0; margin: 0; padding: 0; border: 0; background: transparent !important; box-shadow: none;
 }
 body.tt-mobile-chat-shell #chat .mesAvatarWrapper { display: none; }
 body.tt-mobile-chat-shell #chat :is(.swipe_left, .swipeRightBlock) {
-    position: absolute; bottom: 6px; z-index: 2; opacity: 0; pointer-events: none;
+    position: static; grid-row: 2; z-index: 2; opacity: 1;
 }
-body.tt-mobile-chat-shell #chat .swipe_left { left: 8px; }
-body.tt-mobile-chat-shell #chat .swipeRightBlock { right: 8px; }
+body.tt-mobile-chat-shell #chat .swipe_left { grid-column: 1; margin-left: 8px; }
+body.tt-mobile-chat-shell #chat .swipeRightBlock { display: flex; grid-column: 2; justify-self: start; flex-direction: row-reverse; }
+body.tt-mobile-chat-shell #chat :is(.swipe_left, .swipe_right, .swipes-counter) {
+    display: flex; align-items: center; justify-content: center; width: 48px; min-width: 48px; height: 48px;
+    margin-block: 0; color: var(--tt-accent); opacity: 1; touch-action: manipulation;
+}
+body.tt-mobile-chat-shell:not(.swipeAllMessages) #chat .mes:not(.last_mes) > :is(.swipe_left, .swipeRightBlock) { display: none; }
 body.tt-mobile-chat-shell #chat .mes_block {
-    position: relative; flex: 0 1 auto; width: fit-content; min-width: 112px; max-width: min(88%, 680px);
+    display: flex; flex-direction: column; grid-column: 1 / -1; grid-row: 1;
+    position: relative; width: fit-content; min-width: 112px; max-width: min(88%, 680px);
     margin: 0 auto 0 8px; padding: 6px 10px 6px; color: var(--tt-text); overflow: visible;
     background: var(--tt-incoming); border: 0; border-radius: 16px; box-shadow: var(--tt-shadow);
 }
@@ -310,23 +316,18 @@ body.tt-mobile-chat-shell #chat .mes:not([is_user="true"], .smallSysMes):not(:ha
 body.tt-mobile-chat-shell #chat .mes[is_user="true"]:not(.smallSysMes):not(:has(+ .mes[is_user="true"])) .mes_block { border-bottom-right-radius: 0; }
 body.tt-mobile-chat-shell #chat .mes:not([is_user="true"], .smallSysMes):not(:has(+ .mes:not([is_user="true"]))) .mes_block::before,
 body.tt-mobile-chat-shell #chat .mes[is_user="true"]:not(.smallSysMes):not(:has(+ .mes[is_user="true"])) .mes_block::before { display: block; }
-/* Telegram tucks the time into the last text line: reserve room after the
- * final paragraph, and fall back to a bottom gutter for other content. */
-body.tt-mobile-chat-shell #chat .mes_text > p:last-child::after {
-    content: ""; display: inline-block; width: 46px; height: 1px;
-}
-body.tt-mobile-chat-shell #chat .mes_text:not(:has(> p:last-child)) { padding-bottom: 16px; }
 /* One-to-one chats already name the character in the app bar. */
 body.tt-mobile-chat-shell[data-tt-group-chat="false"] #chat .mes:not([is_user="true"]) .name_text { display: none; }
 body.tt-mobile-chat-shell[data-tt-group-chat="false"] #chat .mes:not([is_user="true"]) .ch_name { min-height: 0; margin: 0; }
 body.tt-mobile-chat-shell #chat .ch_name {
-    display: flex; align-items: center; min-height: 18px; gap: 8px; margin: 0 0 4px;
+    display: contents;
     color: var(--tt-accent); font-size: 12px; line-height: 18px; font-weight: 600;
 }
 body.tt-mobile-chat-shell #chat .mes_header_info > .flex-container { align-items: center; flex: 1; gap: 8px; }
+body.tt-mobile-chat-shell #chat .mes_header_info { order: -1; min-height: 18px; margin-bottom: 4px; }
 body.tt-mobile-chat-shell #chat .name_text { font-weight: 600; }
 body.tt-mobile-chat-shell #chat .timestamp {
-    position: absolute; right: 11px; bottom: 5px; margin: 0; color: var(--tt-time); opacity: 1; font-size: 0; font-weight: 400; line-height: 16px; font-variant-numeric: tabular-nums;
+    position: static; margin: 0 0 0 auto; color: var(--tt-time); opacity: 1; font-size: 0; font-weight: 400; line-height: 16px; font-variant-numeric: tabular-nums;
 }
 body.tt-mobile-chat-shell #chat .timestamp::after { content: attr(data-tt-time) / ""; font-size: 11px; }
 body.tt-mobile-chat-shell #chat .mes[is_user="true"] .timestamp { color: var(--tt-time-out); }
@@ -342,15 +343,16 @@ body.tt-mobile-chat-shell #chat .mes_text em { color: var(--tt-muted); }
 body.tt-mobile-chat-shell #chat .mes_text q { color: var(--tt-accent); }
 body.tt-mobile-chat-shell #chat .mes_text :is(img, video, iframe) { max-width: 100%; }
 body.tt-mobile-chat-shell #chat .mes_text pre { max-width: 100%; overflow-x: auto; border-radius: 8px; }
-body.tt-mobile-chat-shell #chat .mes_buttons { position: absolute; top: 2px; right: 2px; width: 104px; display: flex; flex-wrap: wrap; overflow: visible; opacity: 0; pointer-events: none; transition: opacity 120ms ease; border-radius: 8px; background: var(--tt-incoming); }
-body.tt-mobile-chat-shell #chat .mes:is(:focus-within, :focus, :hover) .mes_buttons { opacity: 1; pointer-events: auto; }
-body.tt-mobile-chat-shell #chat .mes:has(.extraMesButtons.visible) .mes_buttons { opacity: 1; pointer-events: auto; }
+body.tt-mobile-chat-shell #chat .mes_buttons {
+    position: static; order: 10; align-self: flex-end; width: auto; display: flex; flex-wrap: wrap; gap: 4px;
+    overflow: visible; opacity: 1; pointer-events: auto; border-radius: 8px; background: transparent;
+}
 /* content-visibility establishes a containing block for fixed descendants.
  * Release only the message whose action sheet is open; other messages retain
  * the native rendering optimization. */
 body.tt-mobile-chat-shell #chat .mes:has(.extraMesButtons.visible) { content-visibility: visible !important; }
-body.tt-mobile-chat-shell #chat .mes:is(:focus-within, :focus, :hover) :is(.swipe_left, .swipeRightBlock) { opacity: 1; pointer-events: auto; }
 body.tt-mobile-chat-shell #chat .mes_button { min-width: 48px; min-height: 48px; color: var(--tt-icon); opacity: 1; filter: none; font-size: 15px; line-height: 48px; text-align: center; }
+body.tt-mobile-chat-shell #chat :is(.mes_buttons > .mes_button, .swipe_left, .swipe_right):active { background: var(--tt-field); border-radius: 8px; }
 body.tt-mobile-chat-shell #chat .extraMesButtons {
     position: fixed; z-index: 4007; left: calc(var(--tt-sidebar) + 12px); right: 12px;
     bottom: calc(80px + var(--tt-viewport-bottom-inset, 0px)); width: auto;
@@ -368,7 +370,7 @@ body.tt-mobile-chat-shell #chat .extraMesButtons > .mes_button::after {
     font-size: 13px; line-height: 24px; font-weight: 400;
 }
 body.tt-mobile-chat-shell #chat .extraMesButtons > .mes_button:hover { background: var(--tt-field); }
-body.tt-mobile-chat-shell #chat .mes_edit_buttons { flex-wrap: wrap; }
+body.tt-mobile-chat-shell #chat .mes_edit_buttons { order: 11; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 body.tt-mobile-chat-shell #chat .mes_edit_buttons .menu_button { min-width: 44px; min-height: 44px; color: var(--tt-accent); background: var(--tt-field); border: 0; border-radius: 8px; }
 body.tt-mobile-chat-shell #chat .mes_block:has(.edit_textarea) { max-width: 100%; width: 100%; }
 body.tt-mobile-chat-shell #chat .mes_reasoning_details { color: var(--tt-muted); border: 0; border-radius: 8px; background: var(--tt-field); }
@@ -913,7 +915,12 @@ body.tt-mobile-chat-shell .tt-sp-slider button.tt-sp-value:disabled { opacity: .
 body.tt-mobile-chat-shell .tt-sp-footer {
     margin: -4px 0 16px; padding: 0 20px; color: var(--tt-muted); font-size: 13px; line-height: 18px;
 }
-body.tt-mobile-chat-shell .tt-sp-text .tt-sp-value { max-width: 55%; color: var(--tt-muted); }
+body.tt-mobile-chat-shell .tt-sp-text .tt-sp-value {
+    max-width: 55%; color: var(--tt-muted); white-space: normal; overflow-wrap: anywhere; text-align: right;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
+body.tt-mobile-chat-shell .tt-sp-row:has(.tt-sp-row-help) { flex-wrap: wrap; row-gap: 4px; }
+body.tt-mobile-chat-shell .tt-sp-row-help { flex: 0 0 100%; color: var(--tt-muted); font-size: var(--tt-font-small); line-height: 1.5; overflow-wrap: anywhere; }
 body.tt-mobile-chat-shell .tt-sp-value.tt-sp-empty { color: var(--tt-muted); opacity: 1; }
 body.tt-mobile-chat-shell .tt-sp-action .tt-sp-label { color: var(--tt-accent); font-weight: 500; }
 body.tt-mobile-chat-shell .tt-sp-status { cursor: default; }
