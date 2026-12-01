@@ -4940,5 +4940,9 @@
     "Could not import formatting settings": "格式设置导入失败",
     "Character duplicated, but could not be refreshed": "角色已复制，但界面刷新失败",
     "Group created, but chat conversion could not be completed": "群组已创建，但聊天转换未完成",
-    "Could not convert chat to group": "聊天转群组失败"
+    "Could not convert chat to group": "聊天转群组失败",
+    "Export diagnostic report": "导出诊断报告",
+    "The technical report includes versions, log times and API request metadata. Chat files, log messages, settings and API request/response bodies are excluded.": "默认报告仅含版本、日志时间和 API 请求元数据，不包含聊天文件、日志正文、设置及 API 请求／响应正文。",
+    "Include detailed logs, settings and recent API request/response bodies (may contain chat context).": "附带详细日志、设置和最近的 API 请求／响应正文（可能包含聊天上下文）",
+    "Only include detailed content when needed. Review it in Frontend Logs, Backend Logs and LLM API Logs before sharing. Nothing is uploaded automatically.": "仅在排查需要时附带详细内容，分享前请在前端日志、后端日志和 LLM API 日志中查看。报告不会自动上传。"
 }

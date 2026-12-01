@@ -28,4 +28,3 @@ pub mod staging;
 pub mod webkitgtk_capture;
 #[cfg(target_os = "windows")]
 pub mod webview2_capture;
-pub mod zipkit;
