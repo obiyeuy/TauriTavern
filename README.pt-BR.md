@@ -16,9 +16,11 @@ Cartões, chats, livros de mundo e predefinições usam os formatos do SillyTave
 
 O pacote é `com.tauritavern.personal`. Os APKs são publicados nas [Releases deste repositório](https://github.com/obiyeuy/TauriTavern/releases); o nome termina em `android-arm64-v8a.apk`.
 
-**O repositório já é público; a primeira Release pública com APK e as atualizações online ainda estão em preparação.** Uma compilação local ou instalação bem-sucedida no telefone não significa que a Release foi publicada.
+**O APK público está disponível na [última versão estável](https://github.com/obiyeuy/TauriTavern/releases/latest).** Alterações no código-fonte e a publicação de um APK instalável são etapas diferentes.
 
-Quando a publicação estiver pronta, instale o primeiro APK deste repositório. Depois, verifique atualizações nas configurações de versão/sobre do aplicativo, abra a Release, baixe o APK e confirme a atualização no instalador do Android. Não é necessário USB. Atualizações com o mesmo pacote e certificado preservam os dados existentes do aplicativo.
+Instale o primeiro APK deste repositório. Depois, verifique atualizações no painel da extensão “TauriTavern Version”, abra a Release, baixe o APK e confirme a atualização no instalador do Android. Não é necessário USB. Atualizações com o mesmo pacote e certificado preservam os dados existentes do aplicativo.
+
+O aplicativo verifica atualizações ao iniciar ou por uma ação manual. Não há notificações push em segundo plano nem instalação automática do APK. Stable e Canary são canais separados: publicar Stable não atualiza Canary automaticamente. Para uso diário, escolha Stable.
 
 Stable publica uma versão fixa a partir de `main`. Canary usa `dev` e atualiza a tag `Canary` após validação. Veja o [processo de publicação](docs/PersonalDevelopment.md).
 
@@ -27,6 +29,8 @@ Stable publica uma versão fixa a partir de `main`. Canary usa `dev` e atualiza 
 Crie ou importe um personagem. Escolha o provedor ou protocolo de API e preencha separadamente a URL base, a chave de API e o ID do modelo. Salve e teste a conexão. Uma URL base pode ser `https://api.example.com/v1`; use o modelo e o protocolo documentados pelo serviço.
 
 Em caso de 404, confira a URL final da requisição, o protocolo, o modelo e a resposta do servidor. Inclua a versão do aplicativo, o telefone, o sistema operacional e os passos para reproduzir em um relato. Oculte credenciais nas capturas de tela e nos logs.
+
+Consulte o [guia de uso em chinês](docs/UserGuide.md) para entender as configurações, o salvamento, as atualizações e o diagnóstico. Chaves de API salvas não são exibidas em texto aberto. Logs detalhados só entram no relatório por escolha explícita; exportar não faz upload automático.
 
 ## Desenvolvimento
 
