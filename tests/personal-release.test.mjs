@@ -22,7 +22,11 @@ globalThis.fetch = async (url, options = {}) => {
     let value;
     let status = 200;
     if (url === 'https://downloads.test/previous-manifest.json') value = state.previousManifest;
-    else if (endpoint === '') value = { full_name: 'test-owner/PersonalTavern', private: false };
+    else if (url === 'https://api.github.com/repos/test-owner/PersonalTavern') {
+        value = { full_name: 'test-owner/PersonalTavern', private: false };
+    }
+    // GitHub rejects the repository root with a trailing slash.
+    else if (endpoint === '') value = null;
     else if (endpoint === 'releases/latest') value = null;
     else if (endpoint === 'releases/tags/Canary') value = state.canary?.draft ? null : state.canary;
     else if (endpoint.startsWith('releases/tags/')) value = state.createdRelease?.draft ? null : state.createdRelease;
