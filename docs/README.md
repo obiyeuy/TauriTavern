@@ -2,12 +2,24 @@
 
 TauriTavern 保留 SillyTavern 的前端体验与扩展生态，用 Tauri 和 Rust 后端提供本地存储、模型调用及平台能力。
 
-## 开始阅读
+## 安装与使用
+
+| 我想做什么 | 文档 |
+| --- | --- |
+| 了解功能并下载 APK | [项目首页](../README.md) |
+| 第一次连接模型、弄清各类配置 | [手机使用与配置指南](UserGuide.md) |
+| 排查 API、保存、更新或角色脚本问题 | [常见问题](UserGuide.md#常见问题) |
+| 查看已发布版本及安装要求 | [Releases](https://github.com/obiyeuy/TauriTavern/releases) |
+
+使用指南说明用户操作；下面的文档说明实现和开发约束。
+
+## 开发与实现
 
 先看 [项目哲学](../CONTRIBUTING.md#项目哲学)，了解项目如何处理兼容性、复杂度和维护成本。随后按工作方向选择入口：
 
 | 方向 | 文档 |
 | --- | --- |
+| 个人仓库的开发、检查、签名与发行 | [个人开发与发布](PersonalDevelopment.md) |
 | 仓库技术栈与开发检查 | [技术栈](TechStack.md) |
 | Rust 服务与 crate 边界 | [后端结构](BackendStructure.md) |
 | 前端启动、路由与集成 | [前端指南](FrontendGuide.md) |

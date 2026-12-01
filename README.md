@@ -1,68 +1,87 @@
 # TauriTavern Personal · Android
 
-在安卓手机上使用角色卡进行 AI 对话。由 **obiyeuy** 维护，围绕聊天操作、API 配置、数据保存和扩展兼容持续改进。
+在 Android 手机上导入角色卡、连接模型服务，进行带角色设定、世界书和历史记录的 AI 对话。
+
+这是由 **obiyeuy** 维护的 TauriTavern 个人分支，面向 **Android 8.0 及以上的 ARM64 手机**。应用管理本地聊天与设置，模型回答由你配置的服务提供；安装 APK 不包含 API 密钥或模型服务额度。
 
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md)
 
-[下载与版本](https://github.com/obiyeuy/TauriTavern/releases) · [反馈问题](https://github.com/obiyeuy/TauriTavern/issues) · [安卓构建与检查](https://github.com/obiyeuy/TauriTavern/actions) · [开发文档](docs/PersonalDevelopment.md)
+**[下载 Android APK](https://github.com/obiyeuy/TauriTavern/releases/latest)** · [使用与配置指南](docs/UserGuide.md) · [更新记录](https://github.com/obiyeuy/TauriTavern/releases) · [反馈问题](https://github.com/obiyeuy/TauriTavern/issues)
 
-## 这个项目做什么
+## 你可以用它做什么
 
-个人版面向 **Android 8.0 及以上、ARM64** 手机。聊天和设置由应用本地管理，模型服务由用户配置的 API 提供。
-
-- **角色聊天**：导入角色卡、聊天记录、世界书与预设，使用熟悉的 SillyTavern 数据格式。
-- **手机界面**：优化聊天列表、输入、设置导航、窄屏布局与加载反馈。
-- **API 连接**：配置服务地址、协议、密钥和模型，使用连接测试与请求信息定位错误。
-- **可靠保存**：改进配置、聊天和附件写入的确认、失败提示与重试。
-- **扩展兼容**：沿真实扩展、角色卡脚本和媒体加载流程修复问题。
-- **性能与维护**：测量启动、资源加载与聊天显示，复用现有机制，减少重复状态与无效工作。
-
-兼容范围以实际实现与验证为准。具体角色卡、扩展和模型服务的问题通过本仓库反馈与追踪。
-
-## 下载与手机更新
-
-安装包统一在[本仓库 Releases](https://github.com/obiyeuy/TauriTavern/releases) 发布，文件名包含 `android-arm64-v8a.apk`。
-
-**仓库已公开；首个公开 APK Release 和在线更新仍在准备中。** 本地构建与真机安装成功不等于已经线上发布，Releases 中实际可下载的附件才是发行版。
-
-发布就绪后的使用流程：
-
-1. 首次从本仓库下载 APK，按安卓提示允许安装。
-2. 后续在应用的版本／关于设置中检查更新。
-3. 打开该版本的 Release，下载 APK，由安卓安装器确认覆盖安装。
-
-后续更新可以直接在手机完成，无需 USB。覆盖升级必须使用同包名、同签名的个人版；升级保留现有应用数据。
-
-| 项目 | 个人版约定 |
+| 功能 | 用途 |
 | --- | --- |
-| 包名 | `com.tauritavern.personal` |
-| 平台 | Android 8.0+，ARM64 |
-| Stable | 固定版本发布，从 `main` 构建 |
-| Canary | 测试发布，从 `dev` 构建，更新 `Canary` tag |
-| 版本来源 | 本仓库已完成验证的 Releases |
+| 角色与聊天 | 导入或创建角色卡，打开对话，编辑消息、切换回复、管理历史记录 |
+| API 与模型 | 接入服务提供商或兼容 API，分别管理协议、地址、密钥和模型 |
+| 预设与提示词 | 调整生成参数、系统提示词及模型要求的对话格式 |
+| 世界书与用户设定 | 为故事提供背景知识，并设置你在对话中的姓名、头像和身份 |
+| 扩展与媒体 | 使用已有的扩展入口、图片、音频和背景功能；具体兼容问题按实际用例排查 |
+| 本地数据 | 管理聊天、角色和设置，使用导入、导出、迁移与备份功能 |
 
-发布流程、签名和质量检查见[个人开发与发布](docs/PersonalDevelopment.md#github-更新发布)。
+手机界面参考 Telegram 的导航和分组方式。项目保留 SillyTavern 数据格式与扩展接口，并持续改进加载、窄屏操作和保存反馈。角色卡、MVU 脚本、扩展与外部服务各有自己的要求，不能用一次构建通过代表全部兼容。
 
-## 开始聊天
+## 从安装到第一条回复
 
-1. 导入或新建角色。
-2. 进入 API 设置，选择提供商或自定义协议。
-3. 分别填写服务基地址、API 密钥与模型 ID。
-4. 保存配置并运行连接测试。
-5. 打开角色，开始对话。
+1. 在 [Latest Release](https://github.com/obiyeuy/TauriTavern/releases/latest) 下载名称以 `android-arm64-v8a.apk` 结尾的文件，在手机上打开并按系统提示安装。
+2. 打开应用，导入或创建一个角色。
+3. 进入 **API 连接**，按服务说明选择协议，填写服务地址、API 密钥和模型。
+4. 保存后点击 **连接**。服务提供模型列表时可以从列表选择；没有列表时填写完整模型 ID。
+5. 打开角色并发送消息。需要单独验证请求时，可使用 **测试消息**，它会调用模型服务并可能产生用量。
 
-| 字段 | 填写内容 |
+首次配置只需要先接通服务。上下文模板、指令格式和其他进阶参数可以保持当前默认，等服务或角色卡明确要求时再改。
+
+## 配置为什么分成几类
+
+```mermaid
+flowchart LR
+    service["API 连接<br/>服务、协议、地址、密钥、模型"] --> request["向模型服务发送请求"]
+    response["回复参数与预设<br/>上下文、回复长度、采样"] --> request
+    story["角色、用户设定、世界书<br/>对话中的身份与知识"] --> request
+    history["聊天记录<br/>已有消息与附件"] --> request
+    request --> reply["生成回复并保存聊天"]
+```
+
+| 我想做什么 | 应该找哪类设置 |
 | --- | --- |
-| 服务地址 | 提供商给出的 API 基地址，例如 `https://api.example.com/v1` |
-| API 密钥 | 提供商签发的访问密钥 |
-| 模型 | 提供商支持的模型 ID，与显示名称可能不同 |
-| 协议 | 与服务接口匹配的 API 格式 |
+| 换服务、换模型，或填写密钥 | API 连接 |
+| 调整回复长度、上下文或随机程度 | AI 响应配置／生成参数 |
+| 导入预设，或保留一套可复用的回复参数 | 预设管理 |
+| 修改系统提示词或模型要求的消息格式 | 高级格式化设置 |
+| 设置角色背景和故事知识 | 角色管理、世界信息／世界书 |
+| 设置“我”在故事中的身份 | 用户设定管理（Persona） |
+| 调整字体、主题、发送习惯 | 用户设置 |
+| 调整应用性能、数据目录或备份 | TauriTavern 设置 |
 
-遇到 404 时，核对最终请求地址、协议、模型及服务端响应。提交问题时提供应用版本、手机型号、系统版本和复现步骤；截图和日志中的密钥需遮挡。
+“用户设定”是故事中的你，“用户设置”是应用的使用偏好。它们也都不是 API 凭据。[配置指南](docs/UserGuide.md#配置地图)进一步说明了各项作用和保存方式。
 
-## 开发
+## 手机更新与数据保存
 
-推荐本地使用 **Node.js 24、pnpm 11 与 Rust stable**。Android 构建需要 **JDK 21、Android SDK 36、NDK r29**；个人发行还需要原签名配置。
+公开 APK 已在[本仓库 Releases](https://github.com/obiyeuy/TauriTavern/releases)提供。后续升级下载同包名、同签名的个人版 APK，使用 Android 安装器覆盖安装，通常无需卸载或清空数据。
+
+| 项目 | 约定 |
+| --- | --- |
+| 安装身份 | `com.tauritavern.personal`，沿用原个人签名 |
+| 稳定版 Stable | 面向日常使用，按版本号判断更新 |
+| 测试版 Canary | 仅在该渠道确有发布时可用，按源码提交判断更新 |
+| 更新提示 | 应用启动时主动检查 GitHub，也可在“TauriTavern 版本”中手动检查 |
+| 安装方式 | 打开 Release 下载 APK，由 Android 安装器确认安装 |
+
+应用没有后台通知推送，也不会自动安装 APK。发布稳定版不会同时创建 Canary 更新；旧测试包没有提示时，先核对所选渠道，再手动检查。[更新排查步骤](docs/UserGuide.md#手机更新)。
+
+聊天和配置由应用本地管理；请求模型时，会将生成所需的消息与设定发送给你选择的服务。本地保存不等于所有处理都离线。密钥保存后隐藏原文，页面显示“已保存”时，不需要因为输入框留空而反复重填。
+
+诊断报告默认仅导出技术元数据。附带详细日志、设置和 API 正文需要主动选择，详细内容可能包含聊天上下文；导出不会自动上传。[数据与诊断说明](docs/UserGuide.md#数据保存与诊断)。
+
+## 遇到问题
+
+先保留完整错误文字，并区分失败发生在“保存配置”“连接服务”“生成回复”还是“角色脚本运行”。例如 404 通常应检查地址和协议，503 表示服务暂时不可用；它们都不直接说明本地密钥丢失。
+
+提交 [Issue](https://github.com/obiyeuy/TauriTavern/issues) 时附上应用版本、手机与系统版本、操作步骤、预期结果和实际报错。MVU 问题还需要对应角色卡／扩展的版本与脚本错误信息。分享截图和详细报告前检查其中的个人内容。[常见问题](docs/UserGuide.md#常见问题)。
+
+## 开发与贡献
+
+普通使用直接安装 APK。需要修改源码时，推荐 **Node.js 24、pnpm 11、Rust stable**；Android 构建还需要 **JDK 21、Android SDK 36、NDK r29** 和相应签名配置。
 
 ```sh
 git clone https://github.com/obiyeuy/TauriTavern.git
@@ -72,18 +91,9 @@ pnpm run check
 pnpm run android:build:personal
 ```
 
-日常修改在任务分支开发，经过审阅与安卓质量检查后进入 `dev`。Stable 使用经过审核的 `main` 基线，APK 的版本、签名、源码提交和 SHA256 一起验证。
+[文档导航](docs/README.md) · [个人开发与发布](docs/PersonalDevelopment.md) · [Android 开发](docs/AndroidDevelopment.md) · [贡献指南](CONTRIBUTING.md)
 
-## 文档与反馈
-
-- [个人开发与发布](docs/PersonalDevelopment.md)
-- [Android 开发与调试](docs/AndroidDevelopment.md)
-- [前端指南](docs/FrontendGuide.md)与[宿主契约](docs/FrontendHostContract.md)
-- [后端架构](docs/BackendStructure.md)
-- [更新渠道](docs/CurrentState/UpdateChannels.md)
-- [当前模块实现](docs/CurrentState/README.md)
-
-问题提交到[本仓库 Issues](https://github.com/obiyeuy/TauriTavern/issues)。贡献前阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；使用 AI 辅助时，请用自己的话说明修改内容和理解。
+日常改动通过任务分支和 PR 进入 `dev`，稳定发行使用经审核的 `main`。本仓库当前维护 Android ARM64 的构建与交付；保留的其他平台源码不等同于提供相应个人版安装包。
 
 ## 来源与许可证
 
