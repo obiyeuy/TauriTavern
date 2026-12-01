@@ -75,7 +75,12 @@ fn release(tag: &str, prerelease: bool) -> String {
         "body": "Connection and settings improvements",
         "html_url": "https://github.com/personal-owner/PersonalTavern/releases/tag/current",
         "prerelease": prerelease,
-        "published_at": "2026-11-26T12:00:00Z"
+        "published_at": "2026-11-26T12:00:00Z",
+        "assets": [{
+            "name": "TauriTavern-2.4.0-android-arm64-v8a.apk",
+            "browser_download_url": "https://github.com/personal-owner/PersonalTavern/releases/download/v2.4.0/TauriTavern-2.4.0-android-arm64-v8a.apk",
+            "size": 100000000
+        }]
     })
     .to_string()
 }
@@ -98,6 +103,13 @@ async fn stable_reads_the_configured_repository_without_credentials() {
     assert_eq!(result.source_revision, None);
     assert_eq!(result.name, "Personal Android release");
     assert_eq!(result.body, "Connection and settings improvements");
+    assert_eq!(result.assets.len(), 1);
+    assert_eq!(result.assets[0].size, 100000000);
+    assert!(
+        result.assets[0]
+            .browser_download_url
+            .ends_with("android-arm64-v8a.apk")
+    );
     assert_eq!(
         result.html_url,
         "https://github.com/personal-owner/PersonalTavern/releases/tag/current"

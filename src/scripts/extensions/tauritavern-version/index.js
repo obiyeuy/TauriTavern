@@ -15,6 +15,7 @@ import { isGitHubRateLimitMessage } from '../../util/github-rate-limit.js';
 import { githubRateLimitStopper } from '../../util/github-rate-limit-stopper.js';
 import { extractErrorText, toUserFacingErrorText } from '../../util/user-facing-error.js';
 import { getActiveIosPolicyCapabilities } from '../../tauritavern/ios-policy.js';
+import { hostPlatform } from '../../util/host-identity.js';
 
 const MODULE_NAME = 'tauritavern-version';
 const REPOSITORY_URL = 'https://github.com/obiyeuy/TauriTavern';
@@ -191,19 +192,8 @@ async function onExportDebugBundleClick() {
     }
 }
 
-async function openVersionUrl(url) {
-    try {
-        await openExternalUrl(url);
-    } catch (error) {
-        globalThis.toastr?.error?.(
-            localizeTemplate(
-                'ttv_version.open_link_failed',
-                'Failed to open link: ${0}',
-                toUserFacingErrorText(error) || extractErrorText(error),
-            ),
-        );
-        throw error;
-    }
+function showUpdateError(error) {
+    globalThis.toastr?.error?.(toUserFacingErrorText(error) || extractErrorText(error));
 }
 
 function shouldInterceptExternalLink(event) {
@@ -225,7 +215,7 @@ function onExternalLinkClick(event) {
     }
 
     event.preventDefault();
-    void openVersionUrl(href);
+    void openExternalUrl(href).catch(showUpdateError);
 }
 
 function ensureMarkdownConverter() {
@@ -257,7 +247,8 @@ function showUpdateResult(result) {
 
     $('#tauritavern_update_version').text(getReleaseLabel(result));
     $('#tauritavern_update_changelog').html(renderChangelogHtml(release.body));
-    $('#tauritavern_update_download').attr('href', release.html_url);
+    $('#tauritavern_update_download').attr('href', getUpdateDownloadUrl(result));
+    $('#tauritavern_update_download span').text(localize('ttv_version.popup_download', 'Download'));
 
     if ($result.is(':hidden')) {
         $result.slideDown(200);
@@ -320,6 +311,7 @@ async function onCheckUpdateClick() {
         const result = await checkForUpdate(await getEffectiveUpdateChannel());
         if (result?.has_update && result?.latest_release) {
             showUpdateResult(result);
+            await showStartupUpdatePopup(result);
         } else {
             latestUpdateResult = null;
             globalThis.toastr?.info?.(localize('ttv_version.no_update', 'You are already on the latest version.'));
@@ -445,11 +437,22 @@ async function showStartupUpdatePopup(result) {
     });
 
     const popupResult = await popup.show();
-    await rememberStartupUpdate(result);
-
     if (popupResult === POPUP_RESULT.AFFIRMATIVE) {
-        await openVersionUrl(result.latest_release.html_url);
+        await openExternalUrl(getUpdateDownloadUrl(result));
     }
+    await rememberStartupUpdate(result);
+}
+
+function getUpdateDownloadUrl(result) {
+    const release = result.latest_release;
+    if (hostPlatform() !== 'android') return release.html_url;
+    const apk = release.assets.filter(asset => /^TauriTavern-.+-android-arm64-v8a\.apk$/.test(asset.name));
+    if (apk.length !== 1 || apk[0].size <= 0) throw new Error(localize('ttv_version.apk_unavailable', 'This release does not contain one complete Android ARM64 APK.'));
+    const url = new URL(apk[0].browser_download_url);
+    if (url.protocol !== 'https:' || url.origin !== new URL(release.html_url).origin) {
+        throw new Error(localize('ttv_version.invalid_download', 'The update download address is invalid.'));
+    }
+    return url.href;
 }
 
 async function runStartupUpdateCheck() {
@@ -503,7 +506,7 @@ eventSource.once(event_types.APP_READY, () => {
         return;
     }
 
-    void runStartupUpdateCheck();
+    void runStartupUpdateCheck().catch(showUpdateError);
 });
 
 function renderChannelHint(channel) {
@@ -637,7 +640,16 @@ jQuery(async () => {
         $('#tauritavern_check_update').on('click', onCheckUpdateClick);
     }
     $('#tauritavern_update_dismiss').on('click', hideUpdateResult);
-    container.on('click', 'a[target="_blank"]', onExternalLinkClick);
+    container.on('click', '#tauritavern_update_download', async event => {
+        event.preventDefault();
+        try {
+            if (!latestUpdateResult) throw new Error(localize('ttv_version.check_first', 'Check for updates first.'));
+            await openExternalUrl(getUpdateDownloadUrl(latestUpdateResult));
+        } catch (error) {
+            showUpdateError(error);
+        }
+    });
+    container.on('click', 'a[target="_blank"]:not(#tauritavern_update_download)', onExternalLinkClick);
 
     const [versionInfo, settings] = await Promise.all([
         resolveVersionInfo(),

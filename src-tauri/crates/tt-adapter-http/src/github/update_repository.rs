@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tt_domain::errors::DomainError;
-use tt_domain::models::update::{ReleaseInfo, UpdateChannel};
+use tt_domain::models::update::{ReleaseAsset, ReleaseInfo, UpdateChannel};
 use tt_ports::repositories::update_repository::UpdateRepository;
 
 use super::classify_github_rate_limit;
@@ -18,6 +18,7 @@ struct GitHubRelease {
     html_url: String,
     prerelease: bool,
     published_at: Option<String>,
+    assets: Vec<ReleaseAsset>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -135,6 +136,7 @@ impl UpdateRepository for GitHubUpdateRepository {
             html_url: response.html_url,
             prerelease: response.prerelease,
             published_at: response.published_at.unwrap_or_default(),
+            assets: response.assets,
         })
     }
 }
