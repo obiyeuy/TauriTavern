@@ -1,10 +1,12 @@
 import { keepFocus, setAriaRelation } from './dom-handlers.js';
 import { isComposingKeyboardEvent } from './util/keyboard-event.js';
+import { isMobileHost } from './util/host-identity.js';
 import { DOMPurify } from '../lib.js';
 
 import {
     characters,
     saveSettingsDebounced,
+    flushPendingSettingsSave,
     this_chid,
     menu_type,
     entitiesFilter,
@@ -42,6 +44,7 @@ export {
     filterByTagState,
     isBogusFolder,
     isBogusFolderOpen,
+    getOpenBogusFolders,
     chooseBogusFolder,
     getTagBlock,
     loadTagsSettings,
@@ -896,8 +899,9 @@ function removeTagFromMap(tagId, characterId = null) {
         return false;
     } else {
         const indexOf = tag_map[key].indexOf(tagId);
+        if (indexOf === -1) return false;
         tag_map[key].splice(indexOf, 1);
-        return indexOf !== -1;
+        return true;
     }
 }
 
@@ -1310,6 +1314,7 @@ function appendTagToList(listElement, tag, { removable = false, isFilter = false
 
     let tagElement = TAG_TEMPLATE.clone();
     tagElement.attr('id', tag.id);
+    tagElement.toggleClass('tt-character-group-filter', isBogusFolder(tag));
 
     //tagElement.css('color', 'var(--SmartThemeBodyColor)');
     tagElement.css('background-color', tag.color);
@@ -1382,23 +1387,29 @@ function onTagFilterClick(listElement) {
 
     const filterHelper = getFilterHelper($(listElement));
 
-    // Update the tag's filter_state for the main character list (backward compatibility)
-    if (existingTag && isMainCharacterList(filterHelper)) {
-        existingTag.filter_state = state;
+    setTagFilterState(filterHelper, existingTag, state);
+    updateTagFilterIndicator(listElement);
+}
+
+/** One writer for tag filters, shared by tri-state tags and group selection. */
+function setTagFilterState(filterHelper, tag, state) {
+    if (isMainCharacterList(filterHelper)) {
+        tag.filter_state = state;
         saveSettingsDebounced();
     }
 
     // Persist to storage for all contexts
     const storagePrefix = getFilterStorageKey(filterHelper);
-    if (storagePrefix && existingTag) {
-        const storageKey = `${storagePrefix}_tag_${tagId}`;
+    if (storagePrefix) {
+        const storageKey = `${storagePrefix}_tag_${tag.id}`;
         accountStorage.setItem(storageKey, state);
     }
-
-    // Apply all tag filters by reading from DOM state (this triggers the filter helper update)
-    runTagFilters(listElement);
-
-    updateTagFilterIndicator(listElement);
+    const current = filterHelper.getFilterData(FILTER_TYPES.TAG);
+    const selected = current.selected.filter(id => id !== tag.id);
+    const excluded = current.excluded.filter(id => id !== tag.id);
+    if (isFilterState(state, FILTER_STATES.SELECTED)) selected.push(tag.id);
+    if (isFilterState(state, FILTER_STATES.EXCLUDED)) excluded.push(tag.id);
+    filterHelper.setFilterData(FILTER_TYPES.TAG, { selected, excluded });
 }
 
 /**
@@ -1506,11 +1517,107 @@ function toggleTagThreeState(element, { stateOverride = undefined, simulateClick
     return states[targetStateIndex];
 }
 
-function runTagFilters(listElement) {
-    const tagIds = [...($(listElement).find('.tag.selected:not(.actionable)').map((_, el) => $(el).attr('id')))];
-    const excludedTagIds = [...($(listElement).find('.tag.excluded:not(.actionable)').map((_, el) => $(el).attr('id')))];
-    const filterHelper = getFilterHelper($(listElement));
-    filterHelper.setFilterData(FILTER_TYPES.TAG, { excluded: excludedTagIds, selected: tagIds });
+export function selectCharacterGroup(tagId = '') {
+    if (tagId && !tags.some(tag => tag.id === tagId && isBogusFolder(tag))) {
+        throw new Error(`Character group not found: ${tagId}`);
+    }
+    for (const tag of tags.filter(isBogusFolder)) {
+        setTagFilterState(entitiesFilter, tag, tag.id === tagId ? FILTER_STATES.SELECTED : FILTER_STATES.UNDEFINED);
+    }
+}
+
+/** The selector derives its selection and counts from the existing tag owner. */
+function renderCharacterGroupSelector() {
+    if (!isMobileHost()) return;
+    let bar = document.getElementById('tt-character-groups');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'tt-character-groups';
+        const select = document.createElement('select');
+        select.id = 'tt-character-group';
+        select.setAttribute('aria-label', t`Character group`);
+        select.addEventListener('change', () => selectCharacterGroup(select.value));
+        const manage = document.createElement('button');
+        manage.type = 'button';
+        manage.textContent = t`Manage groups`;
+        manage.addEventListener('click', () => void onViewTagsListClick({ foldersOnly: true }));
+        bar.append(select, manage);
+        document.getElementById('charListFixedTop').append(bar);
+    }
+    const select = bar.querySelector('select');
+    const counts = new Map();
+    for (const character of characters) {
+        for (const tagId of tag_map[character.avatar] || []) counts.set(tagId, (counts.get(tagId) || 0) + 1);
+    }
+    const options = [new Option(t`All characters`, '')];
+    for (const tag of tags.filter(isBogusFolder).sort(compareTagsForSort)) {
+        options.push(new Option(`${tag.name} (${counts.get(tag.id) || 0})`, tag.id));
+    }
+    const selected = entitiesFilter.getFilterData(FILTER_TYPES.TAG).selected
+        .filter(id => tags.some(tag => tag.id === id && isBogusFolder(tag)));
+    if (selected.length > 1) {
+        const multiple = new Option(t`Multiple group filters`, 'multiple');
+        multiple.disabled = true;
+        options.push(multiple);
+    }
+    select.replaceChildren(...options);
+    select.value = selected.length > 1 ? 'multiple' : selected[0] || '';
+}
+
+async function editCharacterGroupMembers(tag) {
+    const content = document.createElement('div');
+    content.className = 'tt-group-members';
+    const heading = document.createElement('h3');
+    heading.textContent = t`Members of ${tag.name}`;
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = t`Search characters`;
+    search.setAttribute('aria-label', t`Search characters`);
+    const list = document.createElement('div');
+    list.className = 'tt-group-member-list';
+    for (const character of characters) {
+        const row = document.createElement('label');
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.value = character.avatar;
+        check.checked = tag_map[character.avatar]?.includes(tag.id) || false;
+        const name = document.createElement('span');
+        name.textContent = character.name;
+        row.append(check, name);
+        list.append(row);
+    }
+    const empty = document.createElement('p');
+    empty.setAttribute('role', 'status');
+    empty.textContent = t`No matching characters`;
+    empty.hidden = true;
+    search.addEventListener('input', () => {
+        let found = false;
+        for (const row of list.children) {
+            row.hidden = !includesIgnoreCaseAndAccents(row.textContent, search.value);
+            found ||= !row.hidden;
+        }
+        empty.hidden = found;
+    });
+    content.append(heading, search, list, empty);
+    await callGenericPopup(content, POPUP_TYPE.CONFIRM, null, {
+        okButton: t`Save`, cancelButton: t`Cancel`, allowVerticalScrolling: true,
+        onClosing: async popup => {
+            if (popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
+            // Only current characters are edited; group chats and unrelated
+            // tags keep their memberships. Hidden search results still count.
+            for (const check of list.querySelectorAll('input')) {
+                if (!characters.some(character => character.avatar === check.value)) continue;
+                const assigned = tag_map[check.value]?.includes(tag.id) || false;
+                if (check.checked && !assigned) addTagToMap(tag.id, check.value);
+                if (!check.checked && assigned) removeTagFromMap(tag.id, check.value);
+            }
+            saveSettingsDebounced();
+            if (await flushPendingSettingsSave(true) === false) return false;
+            printCharactersDebounced();
+            applyCharacterTagsToMessageDivs();
+            return true;
+        },
+    });
 }
 
 function printTagFilters(type = tag_filter_type.character) {
@@ -1537,7 +1644,7 @@ function printTagFilters(type = tag_filter_type.character) {
     if (isGroupContext(type)) actionTags = filterActionableTagsForGroupContext(actionTags);
     const inListActionTags = Object.values(InListActionable);
     const characterTagIds = Object.values(tag_map).flat();
-    let tagsToDisplay = tags.filter(tag => characterTagIds.includes(tag.id)).sort(compareTagsForSort);
+    let tagsToDisplay = tags.filter(tag => isBogusFolder(tag) || characterTagIds.includes(tag.id)).sort(compareTagsForSort);
     let inactiveTags = [];
     if (isGroupContext(type)) {
         const currentGroup = selected_group ? groups.find(group => group.id === selected_group) : null;
@@ -1551,6 +1658,7 @@ function printTagFilters(type = tag_filter_type.character) {
     }
     const navigatedTags = power_user.bogus_folders ? getOpenBogusFolders() : [];
     const shouldShowTags = getTagFilterVisibility(type);
+    if (type === tag_filter_type.character) renderCharacterGroupSelector();
 
     $(FILTER_SELECTOR).each((_, element) => {
         const list = $(element);
@@ -1684,10 +1792,18 @@ export function createTagInput(inputSelector, listSelector, tagListOptions = {})
         .on('focus', onTagInputFocus); // <== show tag list on click
 }
 
-async function onViewTagsListClick() {
+export async function onViewTagsListClick({ foldersOnly = false } = {}) {
     const html = $(document.createElement('div'));
     html.attr('id', 'tag_view_list');
+    if (foldersOnly) html.attr('data-character-groups', 'true');
     html.append(await renderTemplateAsync('tagManagement', { bogus_folders: power_user.bogus_folders }));
+    if (foldersOnly) {
+        html.find('h3').removeAttr('data-i18n').text(t`Character groups`);
+        html.find('.tag_view_create').attr('title', t`Create group`).find('span').removeAttr('data-i18n').text(t`Create group`);
+        html.find('option[value="manual"]').removeAttr('data-i18n').text(t`Existing order`);
+        html.find('small').text(t`A character can belong to several groups. Deleting a group keeps its characters and conversations.`);
+        html.find('small').append($('<p>', { text: t`Group changes save automatically. Confirm member changes with Save.` }));
+    }
 
     const tagContainer = $('<div class="tag_view_list_tags ui-sortable"></div>');
     html.append(tagContainer);
@@ -1702,9 +1818,19 @@ async function onViewTagsListClick() {
     });
 
     printViewTagList(tagContainer);
-    makeTagListDraggable(tagContainer);
+    if (!foldersOnly) makeTagListDraggable(tagContainer);
 
-    await callGenericPopup(html, POPUP_TYPE.TEXT, null, { allowVerticalScrolling: true, wide: true, large: true });
+    await callGenericPopup(html, POPUP_TYPE.TEXT, null, {
+        allowVerticalScrolling: true, wide: true, large: true,
+        onClosing: async popup => {
+            if (popup.result === POPUP_RESULT.AFFIRMATIVE) {
+                for (const input of html[0].querySelectorAll('input.tag_view_name')) {
+                    if (!input.reportValidity()) return false;
+                }
+            }
+            return await flushPendingSettingsSave(true) !== false;
+        },
+    });
 }
 
 function makeTagListDraggable(tagContainer) {
@@ -1957,13 +2083,20 @@ async function onTagsPruneClick() {
 }
 
 function onTagCreateClick() {
-    const tagName = getFreeName('New Tag', tags.map(x => x.name));
+    const foldersOnly = this.closest('#tag_view_list')?.dataset.characterGroups === 'true';
+    const tagName = getFreeName(foldersOnly ? t`New character group` : 'New Tag', tags.map(x => x.name));
     const tag = createNewTag(tagName);
+    if (foldersOnly) tag.folder_type = 'OPEN';
     printViewTagList($('#tag_view_list .tag_view_list_tags'));
 
     const tagElement = ($('#tag_view_list .tag_view_list_tags')).find(`.tag_view_item[id="${tag.id}"]`);
     tagElement[0]?.scrollIntoView();
     flashHighlight(tagElement);
+    if (foldersOnly) {
+        const name = tagElement.find('.tag_view_name')[0];
+        name.focus();
+        name.select();
+    }
 
     printCharactersDebounced();
     saveSettingsDebounced();
@@ -1983,6 +2116,24 @@ function appendViewTagToList(list, tag, count) {
     template.find('.tag_view_counter_value').text(count);
     template.find('.tag_view_name').text(tag.name);
     template.find('.tag_view_name').addClass('tag');
+    if (list.closest('[data-character-groups="true"]').length) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'tag_view_name tag';
+        input.value = tag.name;
+        template.find('.tag_view_name').replaceWith(input);
+        const members = $('<button>', { type: 'button', class: 'menu_button tag_group_members', text: t`Manage members (${count})` });
+        members.on('click', async () => {
+            await editCharacterGroupMembers(tag);
+            printViewTagList(list);
+        });
+        template.find('.tag_view_counter').replaceWith(members);
+        template.find('.tag_view_name').attr({ role: 'textbox', 'aria-label': t`Group name`, 'aria-multiline': 'false' });
+        template.find('.tag_delete').attr('title', t`Delete group`).removeAttr('data-i18n');
+        template.find('.drag-handle, .tag_as_folder, .eye-toggle, .tag_view_color_picker').remove();
+        list.append(template);
+        return;
+    }
 
     template.find('.tag_view_name').css('background-color', tag.color);
     template.find('.tag_view_name').css('color', tag.color2);
@@ -2096,12 +2247,14 @@ async function onTagDeleteClick() {
     const tag = tags.find(x => x.id === id);
     const otherTags = sortTags(tags.filter(x => x.id !== id).map(x => ({ id: x.id, name: x.name })));
 
-    const popupContent = $(await renderTemplateAsync('deleteTag', { otherTags }));
+    const foldersOnly = this.closest('[data-character-groups="true"]');
+    const popupContent = foldersOnly ? document.createElement('p') : $(await renderTemplateAsync('deleteTag', { otherTags }));
+    if (foldersOnly) popupContent.textContent = t`Delete group ${tag.name}? Characters and conversations will be kept.`;
 
-    appendTagToList(popupContent.find('#tag_to_delete'), tag);
+    if (!foldersOnly) appendTagToList(popupContent.find('#tag_to_delete'), tag);
 
     // Make the select control more fancy on not mobile
-    if (!isMobile()) {
+    if (!foldersOnly && !isMobile()) {
         // Delete the empty option in the dropdown, and make the select2 be empty by default
         popupContent.find('#merge_tag_select option[value=""]').remove();
         popupContent.find('#merge_tag_select').select2({
@@ -2116,7 +2269,7 @@ async function onTagDeleteClick() {
         return;
     }
 
-    const mergeTagId = $('#merge_tag_select').val() ? String($('#merge_tag_select').val()) : null;
+    const mergeTagId = !foldersOnly && $('#merge_tag_select').val() ? String($('#merge_tag_select').val()) : null;
 
     // Remove the tag from all entities that use it
     // If we have a replacement tag, add that one instead
@@ -2142,8 +2295,18 @@ async function onTagDeleteClick() {
 
 function onTagRenameInput() {
     const id = $(this).closest('.tag_view_item').attr('id');
-    const newName = $(this).text();
+    const newName = this instanceof HTMLInputElement ? this.value.trim() : $(this).text();
     const tag = tags.find(x => x.id === id);
+    if (this instanceof HTMLInputElement) {
+        this.setCustomValidity(!newName ? t`Group name is required.`
+            : tags.some(other => other.id !== id && equalsIgnoreCaseAndAccents(other.name, newName))
+                ? t`A group or tag with this name already exists.` : '');
+        this.setAttribute('aria-invalid', String(!this.checkValidity()));
+        if (!this.checkValidity()) {
+            this.removeAttribute('dirty');
+            return;
+        }
+    }
     tag.name = newName;
     $(this).attr('dirty', '');
     $(`.tag[id="${id}"] .tag_name`).text(newName);
@@ -2247,9 +2410,11 @@ function copyTags(data) {
  */
 function printViewTagList(tagContainer, empty = true) {
     if (empty) tagContainer.empty();
-    const everything = Object.values(tag_map).flat();
+    const foldersOnly = tagContainer.closest('[data-character-groups="true"]').length > 0;
+    const everything = foldersOnly ? characters.flatMap(character => tag_map[character.avatar] || []) : Object.values(tag_map).flat();
     const counts = new Map(tags.map(tag => [tag.id, everything.filter(x => x === tag.id).length]));
-    const sortedTags = sortTags(tags, counts);
+    const sortedTags = sortTags(foldersOnly ? tags.filter(isBogusFolder) : tags, counts);
+    if (foldersOnly && !sortedTags.length) tagContainer.append($('<p>', { class: 'tt-group-empty', text: t`No character groups yet. Create a group, then choose its members.` }));
     for (const tag of sortedTags) {
         const count = counts.get(tag.id) || 0;
         appendViewTagToList(tagContainer, tag, count);
@@ -2262,7 +2427,8 @@ function removeMissingTagFilters() {
     // Filter lists only print tags that are assigned to at least one entity. A filter on an unassigned
     // tag therefore has no element to toggle, and "Clear all filters" can't reset it either, because it
     // works by clicking the printed elements. Drop those filters instead of leaving them stuck.
-    const isUnclearable = (tagId) => !tagIds.has(tagId) || !assignedTagIds.has(tagId);
+    const isUnclearable = (tagId) => !tagIds.has(tagId)
+        || !assignedTagIds.has(tagId) && !isBogusFolder(tags.find(tag => tag.id === tagId));
 
     for (const helper of [groupCandidatesFilter, groupMembersFilter, entitiesFilter]) {
         const { selected, excluded } = helper.getFilterData(FILTER_TYPES.TAG);
@@ -2747,6 +2913,10 @@ export function initTags() {
     $(document).on('focusout', '#tag_view_list .tag_view_name', (evt) => {
         // Reorder/reprint tags, but only if the name actually has changed
         if (!$(evt.target).is('[dirty]')) return;
+        if (evt.target instanceof HTMLInputElement) {
+            evt.target.removeAttribute('dirty');
+            return;
+        }
 
         // Remember the order, so we can flash highlight if it changed after reprinting
         const tagId = ($(evt.target).closest('.tag_view_item')).attr('id');

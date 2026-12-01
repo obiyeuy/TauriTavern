@@ -11,7 +11,7 @@ import { mobileSettingsNavigation } from './mobile-settings-schema.js';
 export function installMobileChatShell({
     document, getChat, busy, closePanels, showCharacters, showHistory, showPanel,
     notify, subscribeChatChanged, requestBack, translate = text => text, settingsPages = {},
-    preparePage = async () => {}, saveSettings,
+    preparePage = async () => {}, saveSettings, getCharacterGroup = () => '', clearCharacterGroup = () => {},
 }) {
     const body = document.body;
     const t = translate;
@@ -29,15 +29,15 @@ export function installMobileChatShell({
     tabs.tabIndex = -1;
     tabs.setAttribute('aria-label', t('Chat navigation'));
     const routes = [
-        ['roles', 'Chats', 'chat'], ['chat', 'Current conversation', 'users'],
-        ['history', 'History', 'history'], ['more', 'Settings', 'settings'],
+        ['roles', 'Characters', 'users'], ['chat', 'Current conversation', 'users'],
+        ['history', 'Conversation archives', 'history'], ['more', 'Settings', 'settings'],
     ];
     const routeList = document.createElement('div');
     routeList.className = 'tt-nav-routes';
     // Telegram's drawer lists app-level places. Chat-specific actions (history,
     // new chat) live in the conversation's own menu instead of greyed-out rows.
     const drawerItems = [
-        ['route', 'roles', 'Chats', 'chat'],
+        ['route', 'roles', 'Characters', 'users'],
         ['panel', 'PersonaManagement', 'Persona Management', 'user'],
         ['panel', 'WorldInfo', 'World Info', 'book'],
         ['panel', 'rm_extensions_block', 'Extensions', 'puzzle'],
@@ -279,14 +279,14 @@ export function installMobileChatShell({
         syncBooleanProperty(pageSection, 'hidden', view !== 'page');
         // Connection status and other native state can change behind the page.
         if (view === 'page') settingsPage?.refresh();
-        syncText(title, view === 'roles' ? t('Chats') : view === 'chat' ? chat.title || t('Choose a character')
+        syncText(title, view === 'roles' ? getCharacterGroup() || t('Characters') : view === 'chat' ? chat.title || t('Choose a character')
             : view === 'panel' || view === 'page' ? panelTitle : t(routes.find(([route]) => route === view)[1]));
         syncText(subtitle, view === 'chat' ? chat.status : view === 'roles'
             ? t('Your characters, one conversation away') : view === 'history'
                 ? chat.title : view === 'panel' ? t(panels.find(panel => panel.id === panelId)?.description || '') : '');
         // Telegram turns the app bar itself into the search field.
         const searching = view === 'roles' && searchingRoles;
-        syncBooleanProperty(backButton, 'hidden', view === 'roles' && !searching);
+        syncBooleanProperty(backButton, 'hidden', view === 'roles' && !searching && !getCharacterGroup());
         syncBooleanProperty(menuButton, 'hidden', view !== 'roles' || searching);
         syncBooleanProperty(heading, 'hidden', searching);
         syncBooleanProperty(searchInput, 'hidden', !searching);
@@ -346,8 +346,8 @@ export function installMobileChatShell({
     /** Things you do to this conversation, as in Telegram's chat menu. */
     function chatActionItems() {
         return [
-            ['Start new chat', 'newChat', startNewChat],
-            ['History', 'history', () => navigate('history')],
+            ['New conversation', 'newChat', startNewChat],
+            ['Conversation archives', 'history', () => navigate('history')],
             ...(getChat().group ? [] : [['Character profile', 'user', () => openPanel('character-card', t('Character profile'))]]),
             ['World Info', 'book', () => openPanel('WorldInfo', t('World Info'))],
             ['API Connections', 'connection', () => openPanel('rm_api_block', t('API Connections'))],
@@ -502,6 +502,10 @@ export function installMobileChatShell({
         if (view === 'page' && settingsPage?.closeSheet()) return true;
         if (view === 'roles' && closeRoleSearch()) {
             searchButton.focus({ preventScroll: true });
+            return true;
+        }
+        if (view === 'roles' && getCharacterGroup()) {
+            clearCharacterGroup();
             return true;
         }
         if (disposed || view === 'roles') return false;

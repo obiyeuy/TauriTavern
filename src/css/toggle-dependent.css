@@ -472,11 +472,11 @@ body.noShadows * {
     text-shadow: none !important;
 }
 
-body.expandMessageActions .mes .mes_buttons .extraMesButtons {
+body.expandMessageActions:not(.tt-mobile-chat-shell) .mes .mes_buttons .extraMesButtons {
     display: inherit !important;
 }
 
-body.expandMessageActions .mes .mes_buttons .extraMesButtonsHint {
+body.expandMessageActions:not(.tt-mobile-chat-shell) .mes .mes_buttons .extraMesButtonsHint {
     display: none !important;
 }
 

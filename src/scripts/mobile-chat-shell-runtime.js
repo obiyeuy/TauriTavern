@@ -8,6 +8,7 @@ import {
     online_status,
     setChatHistoryOpen,
     select_rm_characters,
+    closeMessageActions,
 } from '../script.js';
 import { flushPendingSecretWrites } from './secrets.js';
 import { getPresetApplicationPromise, validateVertexAIServiceAccount } from './openai.js';
@@ -16,6 +17,7 @@ import { isTopLevelDrawerOpen, setInlineDrawerOpen, setTopLevelDrawerOpen, subsc
 import { installMobileChatShell } from './mobile-chat-shell.js';
 import { mobileSettingsPages } from './mobile-settings-schema.js';
 import { translate } from './i18n.js';
+import { getOpenBogusFolders, selectCharacterGroup } from './tags.js';
 import { pushBackNavigationHandler } from '../tauri/main/services/back-navigation/back-handler-stack.js';
 import { handleBackNavigation } from '../tauri/main/back-navigation.js';
 
@@ -51,6 +53,7 @@ async function openDrawer(panelId, signal) {
 function closeNativePanels() {
     closingPanels = true;
     try {
+        closeMessageActions();
         for (const panel of document.querySelectorAll('#top-settings-holder > .drawer > .drawer-content')) {
             delete panel.dataset.ttActiveSection;
             for (const section of panel.querySelectorAll('[data-tt-active-section]')) {
@@ -160,6 +163,8 @@ export function installMobileChatShellRuntime() {
         showCharacters,
         showHistory,
         showPanel,
+        getCharacterGroup: () => getOpenBogusFolders().map(group => group.name).join(' + '),
+        clearCharacterGroup: () => selectCharacterGroup(),
         notify: text => toastr.info(text),
         requestBack: handleBackNavigation,
         settingsPages: mobileSettingsPages,
@@ -212,7 +217,8 @@ export function installMobileChatShellRuntime() {
     document.addEventListener('tt-mobile-chat-history-request', openMobileHistory);
     const removeBackHandler = pushBackNavigationHandler(() => shell.back(), { layer: 'navigation' });
     const refreshEvents = [event_types.ONLINE_STATUS_CHANGED, event_types.GENERATION_STARTED,
-        event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED, event_types.CHARACTER_EDITED];
+        event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED, event_types.CHARACTER_EDITED,
+        event_types.CHARACTER_PAGE_LOADED];
     for (const event of refreshEvents) eventSource.on(event, shell.refresh);
     const subscriptions = Array.from(document.querySelectorAll('#top-settings-holder > .drawer > .drawer-content'),
         panel => subscribeDrawerState(panel, () => {

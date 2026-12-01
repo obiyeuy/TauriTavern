@@ -1,6 +1,6 @@
 # 更新渠道当前契约
 
-TauriTavern 只维护 `stable` 与 `canary` 两个更新渠道。更新功能只负责检测和引导下载，不在应用内安装更新。
+TauriTavern 只维护 `stable` 与 `canary` 两个更新渠道。更新功能负责检测、确认和引导下载，不在应用内安装更新。
 
 启动更新检查由版本扩展在 `APP_READY` 后异步发起。更新提示来自客户端主动查询 GitHub Releases，不是服务器向手机发送推送消息；上传源码也不会直接产生可安装的更新。已展示的 Release 使用 `release_token` 去重，用户可稍后下载或手动检查。
 
@@ -73,3 +73,7 @@ Stable 的专用 IPA 只进入 `TauriTavern Beta Test`，Canary 的专用 IPA �
 首次 Release 以 draft 上传完整产物后才公开；后续 Canary 先上传新的完整产物，再更新正文，最后推进固定 tag。GitHub Release 与 Git ref 不是一个原子事务；错误时停止发布并保留具体阶段，不能宣称 tag 已推进。只在新 Canary 发布成功后清理该流水线命名范围内的旧 Canary 产物，未知附件和 Stable 历史不在清理范围内。发布入口通过有权限的 Release 列表统一发现已发布版本与草稿，同 tag 的失败草稿会在任何发布变更前阻止重试，需要核对保留产物后处理。
 
 个人仓库不执行上游的全平台发布、软件源、TestFlight、WinGet 或定时 Canary 工作流。云端签名 job 仅从 `personal-android-release` 环境的 Actions secrets 注入凭据；本地签名与验包可以使用本机既有个人签名，不要求把私钥转移到 GitHub。Git 仓库与 APK 均不包含 GitHub token 或签名私钥。仓库已经公开并提供稳定 APK；转移签名到 Actions 环境仍需要单独的明确授权。操作步骤见[个人开发与发布](../PersonalDevelopment.md)，手机操作见[使用指南](../UserGuide.md#手机更新)。
+
+## Android 直接下载
+
+ReleaseInfo 携带 API 返回的实际 assets（name、browser_download_url、size），不根据 tag 猜测附件地址。版本扩展的启动和手动检查共用确认弹窗；Android 只选择唯一且非空的 `TauriTavern-*-android-arm64-v8a.apk`，核对 HTTPS 与发布页同源后交给系统浏览器／下载器。缺包、多包或无效地址明确失败，保留原 APK／来源；其他平台沿发布页与 iOS 政策处理。下载交接失败不记录本次提示已完成，用户可以重试。安装由 Android 确认。
