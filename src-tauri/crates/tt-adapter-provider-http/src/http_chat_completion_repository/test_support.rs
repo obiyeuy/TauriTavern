@@ -2,9 +2,24 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value};
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub(super) struct CaptureDiagnostics {
     pub(super) events: Arc<Mutex<Vec<DiagnosticEvent>>>,
+    _registry_anchor: tracing::Dispatch,
+}
+
+impl Default for CaptureDiagnostics {
+    fn default() -> Self {
+        Self {
+            events: Arc::default(),
+            // With only one registered dispatcher, tracing initializes new
+            // callsites from the invoking thread's default. A parallel test
+            // without our scoped subscriber can then cache `never` and hide
+            // this capture's events. Keep a second dispatcher registered for
+            // the capture's lifetime; it is never installed as a default.
+            _registry_anchor: tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new()),
+        }
+    }
 }
 
 pub(super) struct DiagnosticEvent {
