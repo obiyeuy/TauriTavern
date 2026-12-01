@@ -23,4 +23,5 @@
 
 - 9 份用户／开发文档解析完成，86 个相对链接及其锚点全部存在；3 个 Mermaid 配置关系图已审阅。
 - GitHub 当前仓库公开，Latest 指向非草稿、非预发布的 v2.4.2；安装与更新说明以此事实和现有实现为依据。
+- 内置 tt-docs 已由原生成入口同步，builtin-skills 检查通过；
 - git diff --check 通过；实际变更范围只有 Markdown 文档。完整应用门控由文档 PR 复用现有 pnpm run check 与 Android target check，不以此前中止的界面实验测试作为本次结果。
