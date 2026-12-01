@@ -2,6 +2,14 @@
 
 个人源码仓库为 [`obiyeuy/TauriTavern`](https://github.com/obiyeuy/TauriTavern)，上游为 [`Darkatse/TauriTavern`](https://github.com/Darkatse/TauriTavern)。保留上游 Git 历史、AGPL-3.0 许可证与贡献说明。
 
+只想安装或配置应用时，参阅[手机使用指南](UserGuide.md)；本页面向修改源码和发布版本的维护者。
+
+## 已交付的发布基线
+
+[2.4.2 稳定版](https://github.com/obiyeuy/TauriTavern/releases/tag/v2.4.2)已公开，来源为 `main` 提交 `569556a2f18e38ded96a44392992bc129ad3cd17`。该包使用本机既有个人签名构建，源码通过完整云端质量门控，APK 完成身份、签名与对齐验证后上传发布，并完成匿名下载校验。
+
+仓库公开和 APK 可下载不代表云端签名环境已配置完成。本次未将个人签名私钥转移到 GitHub；启用下文的云端签名 job 前，仍需核对环境 secrets 与凭据授权。
+
 ## 分支与提交
 
 - `origin` 指向个人仓库，`upstream` 用于读取上游。
@@ -67,13 +75,13 @@ pnpm run android:build:personal
 adb install -r <已验包的APK路径>
 ```
 
-安装前必须核对签名和包名；签名不一致时停止，不通过卸载或清数据绕开。已安装 2.4.0 的个人版可升级到 2.4.1 / versionCode 2004001。具体第三方 API、角色卡图片与 MVU 兼容仍按实际设备响应验收。
+安装前必须核对签名和包名；签名不一致时停止，不通过卸载或清数据绕开。2.4.2 的 Android versionCode 为 `2004002`，可覆盖升级同签名的较早个人版。具体第三方 API、角色卡图片与 MVU 兼容仍按实际设备响应验收。
 
 ## GitHub 更新发布
 
 更新检查从公开 GitHub Releases 读取版本和提交。私有源码仓库中的匿名查询会得到 404，因此源码上传成功不表示应用更新已启用。
 
-正式启用前，由用户确认公开 `obiyeuy/TauriTavern` 及已有源码历史，并确认将原 Android 签名配置存入 `personal-android-release` 环境：
+本仓库已经公开并提供稳定版 APK。需要启用云端构建签名时，先获得将原 Android 签名配置用于 GitHub Actions 的明确授权，再配置 `personal-android-release` 环境：
 
 | Secret | 用途 |
 | --- | --- |
@@ -85,7 +93,7 @@ adb install -r <已验包的APK路径>
 
 发布前确保工作区变更已审阅、验证并提交。进入 GitHub Actions 的 **Personal Android Release**：
 
-1. Stable 先完成上述经过授权和审阅的发布提升，再选择 `main`、`stable`，填写与源码一致的 tag，例如 `v2.4.1`。同时更新项目的所有版本来源，并准备 `docs/releases/<version>.md`。Stable Release 不覆盖已有版本。
+1. Stable 先完成上述经过授权和审阅的发布提升，再选择 `main`、`stable`，填写与源码一致且尚未发布的 tag。项目当前为 2.4.2，`v2.4.2` 已发布，不得用它重发；下一次发行先更新所有版本来源，并准备 `docs/releases/<version>.md`。Stable Release 不覆盖已有版本。
 2. Canary 选择 `dev`、`canary`，tag 留空。流水线按实际 Git 变更生成说明，完整产物通过验证后才推进固定 `Canary` tag。
 3. 工作流先复用完整质量检查，再构建、签名并验包。只发布对应源码提交的 APK、验包记录和 SHA256。生成源码提交与上传的产物一起追溯。
 4. 发布成功后，用匿名请求核对相应 Release 和 tag，再验证手机的启动提示、下载地址及覆盖安装。确认过程不需要在 APK 填写 GitHub token。
