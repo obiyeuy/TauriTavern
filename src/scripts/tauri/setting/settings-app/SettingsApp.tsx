@@ -98,6 +98,9 @@ function SettingsApp({
                     <b>{tr('TauriTavern Settings')}</b>
                 </div>
             </header>
+            <p className="tt-settings-section-note">
+                {tr('Changes in this window apply after Save. Close keeps the previous settings.')}
+            </p>
 
             {capabilities.supportsCloseToTrayOnClose && (
                 <SettingsSection title={tr('Interface')} icon="fa-window-minimize">
@@ -117,6 +120,9 @@ function SettingsApp({
             )}
 
             <SettingsSection title={tr('Performance')} icon="fa-gauge-high">
+                <small className="tt-settings-section-note">
+                    {tr('These options control local rendering and memory use. Start with the recommended profiles; API response speed depends on your service.')}
+                </small>
                 <SettingRow
                     label={tr('Panel Runtime')}
                     helpTopic="panelRuntime"
@@ -312,7 +318,7 @@ function SettingsApp({
                 </SettingRow>
             </SettingsSection>
 
-            <SettingsSection title={tr('Misc')} icon="fa-shapes">
+            <SettingsSection title={tr('Privacy')} icon="fa-shield-halved">
                 <SettingRow
                     label={tr('Allow Keys Exposure')}
                     helpTopic="allowKeysExposure"
@@ -325,7 +331,8 @@ function SettingsApp({
                         onChange={checked => controller.updateDraft('allowKeysExposure', checked)}
                     />
                 </SettingRow>
-
+            </SettingsSection>
+            <SettingsSection title={tr('Appearance')} icon="fa-palette">
                 <SettingRow
                     label={tr('Enable Character/User Avatar Original Images')}
                     helpTopic="avatarPersonaOriginalImages"

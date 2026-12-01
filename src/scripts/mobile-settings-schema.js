@@ -5,7 +5,7 @@
  * translated label unless a shorter mobile label is specified. Desktop-only options (blur, shadows,
  * MovingUI, hover magnification) stay reachable through "All settings".
  */
-export const userSettingsPage = {
+const preferenceSections = {
     sections: [
         { title: 'Appearance', rows: [
             { id: 'themes', label: 'UI Theme' },
@@ -18,7 +18,7 @@ export const userSettingsPage = {
             { id: 'compact_input_area' },
             { id: 'hideChatAvatarsEnabled' },
         ] },
-        { title: 'Message details', rows: [
+        { title: 'Message details', collapsed: true, rows: [
             { id: 'messageTimestampsEnabled' },
             { id: 'messageTimerEnabled' },
             { id: 'messageModelIconEnabled' },
@@ -63,11 +63,11 @@ export const userSettingsPage = {
             { id: 'encode_tags' },
             { id: 'pin_styles' },
         ] },
-        { title: 'Group chats', rows: [
+        { title: 'Group chats', collapsed: true, rows: [
             { id: 'show_group_chat_queue' },
             { id: 'disable_group_trimming' },
         ] },
-        { title: 'Character cards', rows: [
+        { title: 'Character cards', collapsed: true, rows: [
             { id: 'aux_field', label: 'Auxiliary field' },
             { id: 'tag_import_setting', label: 'Import card tags' },
             { id: 'fuzzy_search_checkbox' },
@@ -86,7 +86,7 @@ export const userSettingsPage = {
         { title: 'Language', rows: [
             { id: 'ui_language_select', label: 'Interface language' },
         ] },
-        { title: 'Advanced', rows: [
+        { title: 'Advanced', collapsed: true, rows: [
             { id: 'world_import_dialog' },
             { id: 'relaxed_api_urls' },
             { id: 'experimental_macro_engine' },
@@ -155,13 +155,13 @@ export function connectionSections(document) {
             preview && root && shownWithin(preview, root) && { status: preview, label: 'Request endpoint' },
         ].filter(Boolean),
             note: 'Save the address, API key and model first, then Connect. Saved keys stay hidden after restarting; Saved means the key is stored on this device.' },
-        { title: 'Advanced connection options', rows: details.filter(advanced), collapsed: true,
-            note: 'Keep these defaults unless your service specifically requires a change.' },
         { title: 'Connect and test', rows: [
             root?.querySelector('.online_status_text') && { status: root.querySelector('.online_status_text'), label: 'Status' },
             CONNECT_BUTTONS[api] && { action: CONNECT_BUTTONS[api], label: 'Connect' },
             api === 'openai' && { action: 'test_api_button', label: 'Test Message' },
         ].filter(Boolean), note: 'Connect checks the connection and loads models. Test Message sends a short request and may use API credit. A server error does not erase your saved configuration.' },
+        { title: 'Advanced connection options', rows: details.filter(advanced), collapsed: true,
+            note: 'Keep these defaults unless your service specifically requires a change.' },
     ];
 }
 
@@ -169,10 +169,14 @@ export const connectionPage = {
     intro: 'Choose an API type and source, enter your service details, then connect. The protocol comes from your API service, not from the character card.',
     sections: connectionSections,
     footer: 'HTTP 404: check the service address and protocol. HTTP 503: the service is temporarily unavailable, such as during maintenance or heavy load. Check its announcements and retry later. Saved connection settings remain on this device.',
+    related: [
+        { page: 'left-nav-panel', label: 'AI Response Configuration', help: 'Presets and generation parameters.' },
+    ],
 };
 
 const LENGTH_CONTROL = /context|max_tokens|amount_gen/i;
 const GENERATION_BEHAVIOR_CONTROL = /^n_|_n$|stream|function_call|recurs/i;
+const PRIMARY_SAMPLING_CONTROL = /^(temp|temperature|top_p)(_|$)/i;
 
 const GENERATION_BLOCKS = {
     openai: { ranges: 'range_block_openai', settings: 'openai_settings' },
@@ -219,8 +223,10 @@ export function generationSections(document) {
             : undefined },
         { title: 'Context and length', rows: controls.filter(isLength),
             note: 'Context includes your history, prompts and reserved reply space. Set it above the maximum response length and follow your service’s limits. Higher reply limits allow more text and thinking, which may take longer.' },
-        { title: 'Sampling', rows: controls.filter(isSampling),
+        { title: 'Sampling', rows: controls.filter(row => isSampling(row) && PRIMARY_SAMPLING_CONTROL.test(row.element.id)),
             note: 'Tap a number to enter an exact value, or drag its slider. Start with the model or preset defaults; you do not need to adjust every sampler.' },
+        { title: 'Advanced sampling', rows: controls.filter(row => isSampling(row) && !PRIMARY_SAMPLING_CONTROL.test(row.element.id)), collapsed: true,
+            note: 'Leave these at the model or preset defaults unless you know which sampling behavior you want to change.' },
         { title: 'More options', rows: controls.filter(row => !isLength(row) && !isPrompt(row) && !isSampling(row)), collapsed: true,
             note: 'Streaming shows the reply as it arrives. Multiple replies and tool-call recursion may make extra API requests. Change these only when you need them.' },
         { title: 'Utility prompts', rows: controls.filter(isPrompt), collapsed: true,
@@ -232,6 +238,10 @@ export const generationPage = {
     intro: 'These settings control the current chat. Saving an edit keeps it on this device; Update current preset also writes the values into the selected preset. Tap a slider’s number for precise input.',
     sections: generationSections,
     footer: 'The original panel, with preset import and export.',
+    related: [
+        { page: 'rm_api_block', label: 'API Connections', help: 'Choose your connection and model.' },
+        { page: 'AdvancedFormatting', label: 'Advanced Formatting', help: 'Context and prompt formatting.' },
+    ],
 };
 
 /** Row for a native preset button, which has no id of its own. */
@@ -257,6 +267,14 @@ function shownRows(document, rows, panelId = 'AdvancedFormatting') {
 export function formattingSections(document) {
     const rows = list => shownRows(document, list);
     return [
+        { title: 'System Prompt', rows: rows([
+            { id: 'sysprompt_enabled', label: 'Enable System Prompt' },
+            { id: 'sysprompt_select', label: 'Prompt' },
+            presetButton(document, 'update', 'sysprompt', 'Update current prompt'),
+            presetButton(document, 'new', 'sysprompt', 'Save prompt as'),
+            { id: 'sysprompt_content', label: 'Prompt Content' },
+            { id: 'sysprompt_post_history', label: 'Post-History Instructions' },
+        ]) },
         { title: 'Context Template', collapsed: true, rows: rows([
             { id: 'context_presets', label: 'Template' },
             presetButton(document, 'update', 'context', 'Update current template'),
@@ -310,14 +328,6 @@ export function formattingSections(document) {
             { id: 'instruct_stop_sequence', label: 'Stop Sequence' },
             { id: 'instruct_user_alignment_message', label: 'User Filler Message' },
         ]), note: 'Prefixes and suffixes are literal template text. Spaces and newlines matter. A preview such as "\\n\\n" means two real newlines; the editor keeps the original characters.' },
-        { title: 'System Prompt', rows: rows([
-            { id: 'sysprompt_enabled' },
-            { id: 'sysprompt_select', label: 'Prompt' },
-            presetButton(document, 'update', 'sysprompt', 'Update current prompt'),
-            presetButton(document, 'new', 'sysprompt', 'Save prompt as'),
-            { id: 'sysprompt_content', label: 'Prompt Content' },
-            { id: 'sysprompt_post_history', label: 'Post-History Instructions' },
-        ]) },
         { title: 'Reasoning', collapsed: true, rows: rows([
             { id: 'reasoning_auto_parse' },
             { id: 'reasoning_auto_expand' },
@@ -350,6 +360,7 @@ export const formattingPage = {
     intro: 'These are advanced prompt templates, not API credentials. Start with the defaults; only change them when your model or character card provides specific instructions. You do not need to fill every field.',
     sections: formattingSections,
     footer: 'The original panel, with template import and export.',
+    related: [{ page: 'left-nav-panel', label: 'AI Response Configuration', help: 'Presets and generation parameters.' }],
 };
 
 const text = (element, selector) => element.querySelector(selector)?.textContent || '';
@@ -378,8 +389,6 @@ export function personaSections(document) {
             { action: 'persona_set_image_button', label: 'Change Persona Image' },
             { action: 'sync_name_button', label: 'Use this name for all messages' },
             { action: 'persona_lore_button', label: 'Persona Lore' },
-            { action: 'persona_duplicate_button', label: 'Duplicate Persona' },
-            { action: 'persona_delete_button', label: 'Delete Persona' },
         ]) },
         { title: 'Persona Description', rows: rows([
             { id: 'persona_description', label: 'Description' },
@@ -387,22 +396,28 @@ export function personaSections(document) {
             { id: 'persona_depth_value', label: 'Depth' },
             { id: 'persona_depth_role', label: 'Role' },
         ]) },
-        { title: 'Connections', rows: rows([
+        { title: 'Connections', collapsed: true, rows: rows([
             { action: 'lock_persona_default', label: 'Default persona for new chats' },
             { action: 'lock_persona_to_char', label: 'Lock to this character' },
             { action: 'lock_user_name', label: 'Lock to this chat' },
         ]) },
-        { title: 'Global Settings', rows: rows([
+        { title: 'Global Settings', collapsed: true, rows: rows([
             { id: 'persona_show_notifications' },
             { id: 'persona_allow_multi_connections' },
             { id: 'persona_auto_lock' },
+        ]) },
+        { title: 'Manage persona', collapsed: true, rows: rows([
+            { action: 'persona_duplicate_button', label: 'Duplicate Persona' },
+            { action: 'persona_delete_button', label: 'Delete Persona' },
         ]) },
     ];
 }
 
 export const personaPage = {
+    intro: 'Your persona describes you; the character card describes your conversation partner. The list shows the current library page. Open Search and manage personas for the complete library.',
     sections: personaSections,
     footer: 'The original panel, with search, backup and restore.',
+    linkLabel: 'Search and manage personas',
 };
 
 /**
@@ -415,7 +430,7 @@ export function worldInfoSections(document) {
     return [
         { title: 'Active World Info', rows: rows([{ id: 'world_info', label: 'Active lorebooks' }]),
             note: 'Active lorebooks apply to every chat.' },
-        { title: 'Activation Settings', rows: rows([
+        { title: 'Activation Settings', collapsed: true, rows: rows([
             { id: 'world_info_depth', label: 'Scan Depth' },
             { id: 'world_info_budget', label: 'Context %' },
             { id: 'world_info_budget_cap', label: 'Budget Cap' },
@@ -429,10 +444,9 @@ export function worldInfoSections(document) {
             { id: 'world_info_match_whole_words' },
             { id: 'world_info_use_group_scoring' },
             { id: 'world_info_overflow_alert' },
-        ]) },
+        ]), note: 'These limits control when lorebook entries enter the prompt. Keep the defaults unless your lorebook gives specific instructions.' },
         { title: 'Edit Lorebook', rows: rows([
             { id: 'world_editor_select', label: 'Lorebook' },
-            { action: 'world_popup_new', label: 'New Entry' },
             { action: 'world_create_button', label: 'Create New World Info' },
             { action: 'world_import_button', label: 'Import World Info' },
             { action: 'world_popup_export', label: 'Export World Info' },
@@ -444,30 +458,11 @@ export function worldInfoSections(document) {
 }
 
 export const worldInfoPage = {
+    intro: 'Active lorebooks apply to every chat. Character-specific lorebooks belong to the character card. Use the entry editor to write or change individual entries.',
     sections: worldInfoSections,
     footer: 'Open the original editor to edit entries.',
     linkLabel: 'Edit entries',
-};
-
-/**
- * Backgrounds: Telegram puts wallpaper options above the gallery. The image
- * gallery itself (folders, lazy thumbnails, per-image menus) stays native.
- */
-export function backgroundSections(document) {
-    const rows = list => shownRows(document, list, 'Backgrounds');
-    return [
-        { title: 'Chat background', rows: rows([
-            { id: 'background_fitting', label: 'Background Fitting' },
-            { action: 'auto_background', label: 'Auto-select background' },
-            { action: 'add_bg_button', label: 'Upload a background' },
-        ]) },
-    ];
-}
-
-export const backgroundPage = {
-    sections: backgroundSections,
-    footer: 'Pick, rename, lock and organize backgrounds in the gallery.',
-    linkLabel: 'Choose a background',
+    nativeFirst: true,
 };
 
 /**
@@ -476,13 +471,18 @@ export const backgroundPage = {
  */
 export function extensionSections(document) {
     const rows = list => shownRows(document, list, 'rm_extensions_block');
-    const installed = document.querySelectorAll('#extensions_settings > .extension_container, #extensions_settings2 > .extension_container').length;
+    const installed = [...document.querySelectorAll('#extensions_settings > .extension_container[id], #extensions_settings2 > .extension_container[id]')]
+        .map(container => {
+            const title = container.querySelector('.inline-drawer-header b, h3, h4')?.textContent.trim();
+            return title && { page: 'native:rm_extensions_block', anchor: container.id, label: title };
+        }).filter(Boolean);
     return [
         { title: 'Extensions', rows: rows([
             { action: 'extensions_details', label: 'Manage extensions' },
             { action: 'third_party_extension_button', label: 'Install extension' },
             { id: 'extensions_notify_updates' },
-        ]), note: installed ? '' : 'Extension settings appear in the full panel once installed.' },
+        ]), note: installed.length ? '' : 'Extension settings appear in the full panel once installed.' },
+        { title: 'Extension settings', rows: installed },
     ];
 }
 
@@ -492,14 +492,52 @@ export const extensionPage = {
     linkLabel: 'Extension settings',
 };
 
+/** A single directory owns labels, grouping and destinations for phone settings. */
+export const mobileSettingsNavigation = [
+    { id: 'rm_api_block', title: 'API Connections', description: 'Choose your connection and model.', icon: 'connection', group: 'Connection and replies' },
+    { id: 'left-nav-panel', title: 'AI Response Configuration', description: 'Presets and generation parameters.', icon: 'sliders', group: 'Connection and replies' },
+    { id: 'AdvancedFormatting', title: 'Advanced Formatting', description: 'Context and prompt formatting.', icon: 'format', group: 'Connection and replies' },
+    { id: 'WorldInfo', title: 'World Info', description: 'Manage lorebooks and character knowledge.', icon: 'book', group: 'Stories and characters' },
+    { id: 'PersonaManagement', title: 'Persona Management', description: 'Choose who you are in the chat.', icon: 'user', group: 'Stories and characters' },
+    { id: 'right-nav-panel', title: 'Character Management', description: 'Import, export and edit character cards.', icon: 'users', group: 'Stories and characters' },
+    { id: 'user-settings-block', title: 'Appearance and chat', description: 'Theme, appearance and chat preferences.', icon: 'settings', group: 'Appearance and app' },
+    { id: 'Backgrounds', title: 'Backgrounds', description: 'Choose a chat wallpaper.', icon: 'image', group: 'Appearance and app' },
+    { id: 'rm_extensions_block', title: 'Extensions', description: 'Regex, assistants and installed extensions.', icon: 'puzzle', group: 'Tools and data' },
+    { id: 'app-settings', title: 'TauriTavern Settings', description: 'App performance, data migration and backups.', icon: 'phone', group: 'Tools and data' },
+    { id: 'app-version', target: 'native:rm_extensions_block', anchor: 'tauritavern_version_container', title: 'Version and updates', description: 'App version, update channel and diagnostic reports.', icon: 'phone', group: 'Tools and data' },
+];
+
+const preferencePages = [
+    { id: 'preferences-appearance', title: 'Appearance', help: 'Theme, font size and chat appearance.', groups: ['Appearance'] },
+    { id: 'preferences-chat', title: 'Chat', help: 'Message details, scrolling and group chats.', groups: ['Chat', 'Message details', 'Group chats'] },
+    { id: 'preferences-input', title: 'Sending and editing', help: 'Keyboard, drafts and editing behavior.', groups: ['Sending and editing'] },
+    { id: 'preferences-streaming', title: 'Streaming', help: 'How incoming replies appear on screen.', groups: ['Streaming'] },
+    { id: 'preferences-notifications', title: 'Notifications and sounds', help: 'Message sounds and notification placement.', groups: ['Notifications and sounds'] },
+    { id: 'preferences-language', title: 'Language', help: 'Interface language.', groups: ['Language'] },
+    { id: 'preferences-characters', title: 'Character cards', help: 'Import preferences and character display.', groups: ['Character cards'] },
+    { id: 'preferences-advanced', title: 'Advanced', help: 'Developer and compatibility preferences.', groups: ['Advanced'] },
+];
+
+export const userSettingsPage = {
+    intro: 'Choose what you want to change. Each setting is saved on this device through its original control.',
+    sections: [{ title: 'User Settings', rows: preferencePages.map(page => ({ page: page.id, label: page.title, help: page.help })) }],
+};
+
 /** Native panels that have a Telegram-style page on phones. */
 export const mobileSettingsPages = {
     rm_extensions_block: extensionPage,
-    Backgrounds: backgroundPage,
     WorldInfo: worldInfoPage,
     PersonaManagement: personaPage,
     AdvancedFormatting: formattingPage,
     'user-settings-block': userSettingsPage,
     rm_api_block: connectionPage,
     'left-nav-panel': generationPage,
+    ...Object.fromEntries(preferencePages.map(page => [page.id, {
+        title: page.title,
+        nativePanel: 'user-settings-block',
+        intro: page.help,
+        sections: preferenceSections.sections.filter(section => page.groups.includes(section.title))
+            .map(section => ({ ...section, collapsed: false })),
+        related: page.id === 'preferences-appearance' ? [{ page: 'Backgrounds', label: 'Backgrounds', help: 'Choose a chat wallpaper.' }] : undefined,
+    }])),
 };

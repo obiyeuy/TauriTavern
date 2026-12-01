@@ -3,6 +3,13 @@ import test from 'node:test';
 import { createBrowserRuntime, captureBrowserErrors, createPaginationWaiter } from './runtime.mjs';
 import { HOSTS } from '../helpers/host-identity.mjs';
 
+async function expandSettingsGroups(document) {
+    await Promise.all([...document.querySelectorAll('#tt-settings-page details:not([open])')].map(group => new Promise(resolve => {
+        group.addEventListener('toggle', resolve, { once: true });
+        group.open = true;
+    })));
+}
+
 function waitForPreview(window, text) {
     return new Promise(resolve => {
         const observer = new window.MutationObserver(check);
@@ -58,6 +65,15 @@ test('mobile navigation uses native drawers, protects saves and respects dialog 
     assert.ok(row.querySelector('time').dateTime);
     assert.equal(window.BAD_PREVIEW, undefined, 'Conversation previews never execute card markup');
     window.fetch = originalFetch;
+    const version = document.getElementById('tauritavern_version_container');
+    await shell.openPanel('app-version', 'Version and updates');
+    assert.equal(document.getElementById('rm_extensions_block').dataset.ttActiveSection, version.id);
+    assert.equal(version.dataset.ttActiveSection, 'true');
+    assert.equal(document.activeElement, version, 'The selected native extension is the page focus target');
+    await shell.openPanel('native:rm_extensions_block', 'Extensions');
+    assert.equal(document.getElementById('rm_extensions_block').hasAttribute('data-tt-active-section'), false);
+    assert.equal(version.hasAttribute('data-tt-active-section'), false);
+    await shell.navigate('roles');
     assert.equal(window.__TAURITAVERN_HANDLE_BACK__(), false, 'The list root delegates Back to Android');
 
     await shell.navigate('roles');
@@ -308,6 +324,7 @@ test('explicit mobile saves include completed native preset and lorebook selecti
     await context.test('template derivation switches restore saved values before the first edit', async () => {
         const powerUser = getModule('scripts/power-user.js').namespace.power_user;
         await shell.openPanel('AdvancedFormatting', 'Advanced Formatting');
+        await expandSettingsGroups(window.document);
         const cases = [
             { id: 'context_derived', label: /Choose context template from model metadata|从模型信息选择上下文模板/ },
             { id: 'instruct_derived', label: /Choose instruct template from model metadata|从模型信息选择指导模板/ },
@@ -331,7 +348,7 @@ test('explicit mobile saves include completed native preset and lorebook selecti
 
     await context.test('quick action switches restore independently and disable on the first click', async () => {
         const powerUser = getModule('scripts/power-user.js').namespace.power_user;
-        await shell.openPanel('user-settings-block', 'User Settings');
+        await shell.openPanel('preferences-input', 'Sending and editing');
         assert.equal(powerUser.quick_continue, false);
         assert.equal(powerUser.quick_impersonate, true);
         assert.equal(window.document.getElementById('quick_continue').checked, false);

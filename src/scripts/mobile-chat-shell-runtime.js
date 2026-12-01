@@ -12,7 +12,7 @@ import {
 import { flushPendingSecretWrites } from './secrets.js';
 import { getPresetApplicationPromise, validateVertexAIServiceAccount } from './openai.js';
 import { setNavbarDrawerOpen } from '../script.js';
-import { isTopLevelDrawerOpen, setTopLevelDrawerOpen, subscribeDrawerState } from './drawers.js';
+import { isTopLevelDrawerOpen, setInlineDrawerOpen, setTopLevelDrawerOpen, subscribeDrawerState } from './drawers.js';
 import { installMobileChatShell } from './mobile-chat-shell.js';
 import { mobileSettingsPages } from './mobile-settings-schema.js';
 import { translate } from './i18n.js';
@@ -51,8 +51,17 @@ async function openDrawer(panelId, signal) {
 function closeNativePanels() {
     closingPanels = true;
     try {
-        for (const panel of document.querySelectorAll('#top-settings-holder .drawer-content.openDrawer')) {
-            setTopLevelDrawerOpen(panel, false);
+        for (const panel of document.querySelectorAll('#top-settings-holder > .drawer > .drawer-content')) {
+            delete panel.dataset.ttActiveSection;
+            for (const section of panel.querySelectorAll('[data-tt-active-section]')) {
+                delete section.dataset.ttActiveSection;
+                if (section.dataset.ttMobileFocus === 'true') {
+                    section.removeAttribute('tabindex');
+                    delete section.dataset.ttMobileFocus;
+                }
+            }
+            for (const drawer of panel.querySelectorAll('[data-tt-mobile-section-root]')) delete drawer.dataset.ttMobileSectionRoot;
+            if (isTopLevelDrawerOpen(panel)) setTopLevelDrawerOpen(panel, false);
         }
         void setChatHistoryOpen(false);
     } finally {
@@ -72,7 +81,7 @@ async function showHistory(signal) {
     await setChatHistoryOpen(true, { signal });
 }
 
-async function showPanel(requestedPanel, signal) {
+async function showPanel(requestedPanel, signal, { anchor: anchorId } = {}) {
     // "native:<id>" opens the native panel even where a mobile page replaces it.
     const panelId = requestedPanel.replace(/^native:/, '');
     if (panelId === 'app-settings') {
@@ -93,6 +102,25 @@ async function showPanel(requestedPanel, signal) {
         return;
     }
     await openDrawer(panelId, signal);
+    if (signal?.aborted || !anchorId) return;
+    const anchor = document.getElementById(anchorId);
+    if (!anchor || !document.getElementById(panelId).contains(anchor)) {
+        throw new Error(`Mobile navigation destination not found: #${anchorId}`);
+    }
+    const panel = document.getElementById(panelId);
+    panel.dataset.ttActiveSection = anchorId;
+    anchor.dataset.ttActiveSection = 'true';
+    const drawer = anchor.querySelector('.inline-drawer');
+    if (drawer) {
+        drawer.dataset.ttMobileSectionRoot = 'true';
+        setInlineDrawerOpen(drawer, true);
+    }
+    if (!anchor.hasAttribute('tabindex')) {
+        anchor.tabIndex = -1;
+        anchor.dataset.ttMobileFocus = 'true';
+    }
+    anchor.scrollIntoView({ block: 'start' });
+    anchor.focus({ preventScroll: true });
 }
 
 /** Render native lists that a mobile page mirrors but only fill on demand. */
