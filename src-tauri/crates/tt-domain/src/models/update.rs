@@ -9,6 +9,14 @@ pub enum UpdateChannel {
 
 /// GitHub Release 中与更新相关的核心字段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReleaseAsset {
+    pub name: String,
+    pub browser_download_url: String,
+    pub size: u64,
+}
+
+/// 可供用户下载的已发布版本。
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReleaseInfo {
     /// Release tag，例如 "v2.1.1" 或 "Canary"。
     pub tag_name: String,
@@ -26,6 +34,8 @@ pub struct ReleaseInfo {
     pub prerelease: bool,
     /// 发布时间（ISO 8601）。
     pub published_at: String,
+    /// 发布中实际存在的附件，不根据 tag 猜测下载地址。
+    pub assets: Vec<ReleaseAsset>,
 }
 
 /// 更新检查结果。

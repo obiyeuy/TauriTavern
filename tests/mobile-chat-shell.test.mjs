@@ -3,7 +3,109 @@ import test from 'node:test';
 import { Window } from 'happy-dom';
 import { installMobileChatShell } from '../src/scripts/mobile-chat-shell.js';
 import { renderSettingsPage } from '../src/scripts/mobile-settings-page.js';
-import { connectionPage, formattingPage, generationPage, personaPage, worldInfoPage } from '../src/scripts/mobile-settings-schema.js';
+import { connectionPage, formattingPage, generationPage, mobileSettingsPages, personaPage, worldInfoPage } from '../src/scripts/mobile-settings-schema.js';
+
+async function expandGroups(root) {
+    await Promise.all([...root.querySelectorAll('details:not([open])')].map(group => new Promise(resolve => {
+        group.addEventListener('toggle', resolve, { once: true });
+        group.open = true;
+    })));
+}
+
+test('折叠配置按需构建，搜索只匹配说明，展开时读取原生最新值', async context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    document.body.innerHTML = '<input id="plain" value="first" aria-label="Reply prefix"><input id="key" type="password" value="private-key-value" aria-label="API Key">';
+    const page = renderSettingsPage({ document, schema: { sections: [
+        { title: 'Replies', collapsed: true, rows: [{ id: 'plain' }] },
+        { title: 'Credentials', rows: [{ id: 'key' }] },
+    ] } });
+    context.after(() => page.dispose());
+    document.body.append(page.element);
+    const group = page.element.querySelector('details');
+    assert.equal(group.querySelector('.tt-sp-row'), null);
+    document.getElementById('plain').value = 'latest';
+    const search = page.element.querySelector('.tt-sp-search input');
+    search.value = 'prefix';
+    search.dispatchEvent(new window.Event('input'));
+    assert.equal(group.open, true);
+    assert.match(group.textContent, /latest/);
+    search.value = 'private-key-value';
+    search.dispatchEvent(new window.Event('input'));
+    assert.equal(page.element.querySelector('.tt-sp-search-empty').hidden, false, 'A stored credential cannot be discovered through search');
+    search.value = '';
+    search.dispatchEvent(new window.Event('input'));
+    assert.equal(group.open, false, 'Clearing search restores the previous disclosure state');
+    document.getElementById('plain').value = 'changed while closed';
+    await expandGroups(page.element);
+    assert.match(group.textContent, /changed while closed/);
+});
+
+test('列表原生节点被替换后重新绑定，保留展开状态并选择新节点', async context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    document.body.innerHTML = '<button id="persona">First</button>';
+    const selected = [];
+    const schema = { sections: () => [{ title: 'Personas', collapsed: true, rows: [{
+        pick: document.getElementById('persona'), title: element => element.textContent,
+    }] }] };
+    const page = renderSettingsPage({ document, schema });
+    context.after(() => page.dispose());
+    document.body.append(page.element);
+    await expandGroups(page.element);
+    const replacement = document.createElement('button');
+    replacement.id = 'persona';
+    replacement.textContent = 'Replacement';
+    replacement.addEventListener('click', () => selected.push('replacement'));
+    document.getElementById('persona').replaceWith(replacement);
+    page.refresh();
+    assert.equal(page.element.querySelector('details').open, true);
+    const row = page.element.querySelector('.tt-sp-pick');
+    assert.match(row.textContent, /Replacement/);
+    row.click();
+    assert.deepEqual(selected, ['replacement']);
+});
+
+test('配置子页返回恢复搜索、滚动和入口焦点，仍写入原生控件', async context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    document.body.innerHTML = '<main id="sheld"><div id="chat"></div></main><input id="quick_continue" type="checkbox"><label for="quick_continue">Quick Continue</label>';
+    const shell = installMobileChatShell({ document, settingsPages: mobileSettingsPages,
+        getChat: () => ({ title: 'Chat', status: 'Ready' }), busy: () => '', closePanels() {},
+        showCharacters: async () => {}, showHistory: async () => {}, showPanel: async () => {},
+        notify() {}, subscribeChatChanged: () => () => {}, saveSettings: async () => {},
+    });
+    context.after(() => shell.dispose());
+    await shell.ready;
+    await shell.openPanel('user-settings-block', 'User Settings');
+    const page = document.getElementById('tt-settings-page');
+    const search = page.querySelector('.tt-sp-search input');
+    search.value = 'Sending';
+    search.dispatchEvent(new window.Event('input'));
+    const link = page.querySelector('[data-tt-setting-key="page:preferences-input:"]');
+    page.scrollTop = 140;
+    link.focus();
+    await shell.openPanel('preferences-input', 'Sending and editing');
+    page.querySelector('[role="switch"]').click();
+    assert.equal(document.getElementById('quick_continue').checked, true);
+    const restoredFocus = new Promise(resolve => {
+        const listener = event => {
+            if (event.target.dataset.ttSettingKey !== 'page:preferences-input:') return;
+            document.removeEventListener('focusin', listener);
+            resolve();
+        };
+        document.addEventListener('focusin', listener);
+    });
+    shell.back();
+    await restoredFocus;
+    assert.equal(document.getElementById('tt-chat-title').textContent, 'User Settings');
+    assert.equal(page.scrollTop, 140);
+    assert.equal(page.querySelector('.tt-sp-search input').value, 'Sending');
+    assert.equal(document.activeElement.dataset.ttSettingKey, 'page:preferences-input:');
+});
 
 async function fixture() {
     const window = new Window({ width: 375, height: 812 });
@@ -43,6 +145,9 @@ test('角色入口与返回共用原生面板，选卡成功后回到聊天', as
     assert.ok(f.calls.includes('roles'));
     assert.equal(f.document.querySelector('#tt-chat-menu').hidden, false);
     assert.equal(f.shell.back(), false, 'The conversation list is the navigation root');
+    const loaded = f.calls.filter(call => call === 'roles').length;
+    f.document.querySelector('[data-tt-route="roles"]').click();
+    assert.equal(f.calls.filter(call => call === 'roles').length, loaded, 'Tapping the current navigation destination does not fetch and render the same list again');
     f.changeChat('角色乙');
     assert.equal(f.document.body.dataset.ttChatView, 'chat');
     assert.match(f.document.querySelector('#tt-chat-title').textContent, /角色乙/);
@@ -584,7 +689,7 @@ test('设置选择等待保存确认，失败后保留选择并允许重试', as
     page.dispose();
 });
 
-test('选项保留允许的空值与原生说明，高级字段按组折叠', context => {
+test('选项保留允许的空值与原生说明，高级字段按组折叠', async context => {
     const window = new Window();
     context.after(() => window.happyDOM.close());
     const document = window.document;
@@ -596,6 +701,8 @@ test('选项保留允许的空值与原生说明，高级字段按组折叠', co
     const details = page.element.querySelector('details');
     assert.ok(details);
     assert.equal(details.open, false);
+    assert.equal(page.element.querySelector('.tt-sp-row'), null, 'Closed groups do not construct editable controls');
+    await expandGroups(page.element);
     page.element.querySelector('.tt-sp-row').click();
     const options = page.element.querySelectorAll('.tt-sp-option');
     assert.equal(options.length, 2, 'Empty value may be a real automatic choice');
@@ -605,7 +712,7 @@ test('选项保留允许的空值与原生说明，高级字段按组折叠', co
     page.dispose();
 });
 
-test('生成参数页跟随当前 API，只列出显示的参数，不重复滑块数字框', () => {
+test('生成参数页跟随当前 API，只列出显示的参数，不重复滑块数字框', async () => {
     const window = new Window();
     const document = window.document;
     document.body.innerHTML = `
@@ -626,6 +733,7 @@ test('生成参数页跟随当前 API，只列出显示的参数，不重复滑�
         </div>`;
     const page = renderSettingsPage({ document, schema: generationPage });
     document.body.append(page.element);
+    await expandGroups(page.element);
     const text = page.element.textContent;
     for (const shown of ['Preset', 'Update current preset', 'Save preset as', '上下文长度', '温度', '流式']) assert.match(text, new RegExp(shown));
     assert.doesNotMatch(text, /Top K/, 'Samplers of other sources stay hidden');
@@ -635,7 +743,7 @@ test('生成参数页跟随当前 API，只列出显示的参数，不重复滑�
     page.dispose();
 });
 
-test('高级格式页按原生分组列出模板，隐藏原生藏起的字段，模板按钮点击原生按钮', () => {
+test('高级格式页按原生分组列出模板，隐藏原生藏起的字段，模板按钮点击原生按钮', async () => {
     const window = new Window();
     const document = window.document;
     document.body.innerHTML = `<div id="AdvancedFormatting">
@@ -649,6 +757,7 @@ test('高级格式页按原生分组列出模板，隐藏原生藏起的字段�
     document.querySelector('[data-preset-manager-update="context"]').addEventListener('click', () => { saved++; });
     const page = renderSettingsPage({ document, schema: formattingPage });
     document.body.append(page.element);
+    await expandGroups(page.element);
     const text = page.element.textContent;
     assert.match(text, /Context Template/);
     assert.match(text, /Template.*Default/);

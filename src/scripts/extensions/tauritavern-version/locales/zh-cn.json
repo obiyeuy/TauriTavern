@@ -1,4 +1,7 @@
 {
+    "ttv_version.apk_unavailable": "这个发布尚未提供完整的 Android ARM64 安装包。",
+    "ttv_version.invalid_download": "更新下载地址无效。",
+    "ttv_version.check_first": "请先检查更新。",
     "ttv_version.panel_title": "TauriTavern 版本",
     "ttv_version.app_version_label": "应用版本",
     "ttv_version.compat_label": "兼容基线",
@@ -32,7 +35,7 @@
     "ttv_version.ok": "确定",
     "ttv_version.popup_title": "发现 TauriTavern 更新：${0}",
     "ttv_version.popup_note": "可以稍后再更新，手动检查入口仍然会保留。",
-    "ttv_version.popup_download": "前往下载",
+    "ttv_version.popup_download": "下载",
     "ttv_version.popup_later": "稍后",
     "ttv_version.summary_compat": "兼容 ${0}",
     "ttv_version.summary_git": "Git ${0}",

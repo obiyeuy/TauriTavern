@@ -407,6 +407,7 @@ import { addChatBackupsBrowser } from './scripts/chat-backups.js';
 import { onboardingExperimentalMacroEngine } from './scripts/macros/engine/MacroDiagnostics.js';
 import { createStartupStatusOverlay, showStartupFailure } from './scripts/tauri/startup/startup-status-overlay.js';
 import { canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker } from './scripts/swipe-picker.js';
+import { arrangeMobileMessageActions, refreshMobileMessageActionGroups } from './scripts/mobile-message-actions.js';
 
 // API OBJECT FOR EXTERNAL WIRING
 globalThis.SillyTavern = {
@@ -1736,7 +1737,8 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
     applyTagsOnCharacterSelect();
     applyTagsOnGroupSelect();
 
-    const entities = getEntitiesList({ doFilter: true });
+    const entities = getEntitiesList({ doFilter: true,
+        includeFolders: !(isMobileHost() && document.body.dataset.ttChatView === 'roles') });
 
     // Summaries enrich the rendered rows; storage IO never gates navigation.
     // The map belongs to this pagination render and is discarded with it.
@@ -1757,7 +1759,8 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
             if (signal?.aborted || revision !== characterListRenderRevision) return;
             const write = () => {
                 $(listId).empty();
-                if (power_user.bogus_folders && isBogusFolderOpen()) $(listId).append(getBackBlock());
+                if (power_user.bogus_folders && isBogusFolderOpen()
+                    && !(isMobileHost() && document.body.dataset.ttChatView === 'roles')) $(listId).append(getBackBlock());
                 if (emptyBlock) $(listId).append(emptyBlock);
                 for (const entity of data) {
                     switch (entity.type) {
@@ -1886,13 +1889,14 @@ export function tagToEntity(tag) {
  * @param {object} param0 - Optional parameters
  * @param {boolean} [param0.doFilter] - Whether this entity list should already be filtered based on the global filters
  * @param {boolean} [param0.doSort] - Whether the entity list should be sorted when returned
+ * @param {boolean} [param0.includeFolders] - Include folder rows for hierarchical lists.
  * @returns {Entity[]} All entities
  */
-export function getEntitiesList({ doFilter = false, doSort = true } = {}) {
+export function getEntitiesList({ doFilter = false, doSort = true, includeFolders = true } = {}) {
     let entities = [
         ...characters.map((item, index) => characterToEntity(item, index)),
         ...groups.map(item => groupToEntity(item)),
-        ...(power_user.bogus_folders ? tags.filter(isBogusFolder).sort(compareTagsForSort).map(item => tagToEntity(item)) : []),
+        ...(includeFolders && power_user.bogus_folders ? tags.filter(isBogusFolder).sort(compareTagsForSort).map(item => tagToEntity(item)) : []),
     ];
 
     // We need to do multiple filter runs in a specific order, otherwise different settings might override each other
@@ -3652,6 +3656,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     });
     messageElement.find('.mesIDDisplay').text(`#${messageId}`);
     const root = messageElement[0];
+    if (isMobileHost()) arrangeMobileMessageActions(root, translate);
     const author = root.querySelector('.name_text');
     const number = root.querySelector('.mesIDDisplay');
     setAriaRelation(root, 'labelledby', author, number);
@@ -9742,15 +9747,27 @@ function openMessageDelete(fromSlashCommand) {
 function setMessageActionsExpanded(message, expanded) {
     const actions = message.querySelector('.extraMesButtons');
     const trigger = message.querySelector('.extraMesButtonsHint');
+    if (expanded && isMobileHost()) {
+        refreshMobileMessageActionGroups(message);
+        chatElement[0].querySelectorAll('.extraMesButtons.visible').forEach(other => {
+            if (other !== actions) setMessageActionsExpanded(other.closest('.mes'), false);
+        });
+    }
     actions.classList.toggle('visible', expanded);
     trigger.setAttribute('aria-expanded', String(expanded));
     if (!expanded && actions.contains(document.activeElement)) trigger.focus({ preventScroll: true });
 }
 
+export function closeMessageActions() {
+    chatElement[0].querySelectorAll('.extraMesButtons.visible').forEach(actions => {
+        setMessageActionsExpanded(actions.closest('.mes'), false);
+    });
+}
+
 function restoreMessageEditFocus(element, ownedFocus) {
     if (ownedFocus && element.isConnected
         && (document.activeElement === document.body || element.contains(document.activeElement))) {
-        element.querySelector('.mes_edit').focus({ preventScroll: true });
+        element.querySelector(isMobileHost() ? '.extraMesButtonsHint' : '.mes_edit').focus({ preventScroll: true });
     }
 }
 
@@ -10912,6 +10929,7 @@ function refreshSwipeButtonElements(messageElements, updateCounters, fade) {
             const isOverswipeable = isLastSwipe &&
                 overswipe == OVERSWIPE_BEHAVIOR.REGENERATE ||
                 overswipe == OVERSWIPE_BEHAVIOR.EDIT_GENERATE;
+            $(div).find('.swipe_right').attr('title', isOverswipeable ? t`Generate another reply` : t`Next reply`);
 
             div.classList.toggle('last_swipe', isOverswipeable);
 
@@ -13652,7 +13670,7 @@ jQuery(async function () {
 
     $(document).on('keydown', '.mes_buttons', function (event) {
         if (event.key !== 'Escape' || event.isDefaultPrevented() || isComposingKeyboardEvent(event)
-            || power_user.expand_message_actions) return;
+            || power_user.expand_message_actions && !isMobileHost()) return;
         const message = this.closest('.mes');
         if (!message.querySelector('.extraMesButtons').classList.contains('visible')) return;
         event.preventDefault();
@@ -13661,10 +13679,13 @@ jQuery(async function () {
     });
 
     $(document).on('click', function (event) {
-        if (power_user.expand_message_actions || $(event.target).closest('.extraMesButtons, .extraMesButtonsHint').length) return;
-        chatElement[0].querySelectorAll('.extraMesButtons.visible').forEach(actions => {
-            setMessageActionsExpanded(actions.closest('.mes'), false);
-        });
+        if (power_user.expand_message_actions && !isMobileHost()
+            || $(event.target).closest('.extraMesButtons, .extraMesButtonsHint').length) return;
+        closeMessageActions();
+    });
+
+    $(document).on('click', '.extraMesButtons .mes_button, .extraMesButtons .swipe_left, .extraMesButtons .swipe_right', function () {
+        if (isMobileHost()) setMessageActionsExpanded(this.closest('.mes'), false);
     });
 
     $(document).on('click', '.mes_edit_cancel', async function () {
