@@ -4,124 +4,339 @@ import { renderSettingsPage } from './mobile-settings-page.js';
 import { isComposingKeyboardEvent } from './util/keyboard-event.js';
 import { mobileSettingsNavigation } from './mobile-settings-schema.js';
 
+const ROOT_TABS = new Set(['roles', 'ai', 'library', 'more']);
+const COLOR_SCHEMES = ['day', 'night', 'oled'];
+
 /**
- * Mobile navigation owns presentation only. Native drawers and chat history own
- * their contents; no character list, settings or chat data is copied here.
+ * Telegram Android navigation shell.
+ * Native drawers, settings controls and chat history remain the single source
+ * of truth; this shell owns presentation, keep-alive view switching and back stack.
  */
 export function installMobileChatShell({
     document, getChat, busy, closePanels, showCharacters, showHistory, showPanel,
     notify, subscribeChatChanged, requestBack, translate = text => text, settingsPages = {},
     preparePage = async () => {}, saveSettings, getCharacterGroup = () => '', clearCharacterGroup = () => {},
+    onBackdropChange = () => {},
 }) {
     const body = document.body;
     const t = translate;
+    const panels = mobileSettingsNavigation;
+
     const header = document.createElement('header');
     header.id = 'tt-chat-header';
-    header.innerHTML = `<button type="button" id="tt-chat-menu" aria-controls="tt-chat-tabs" aria-expanded="false">${icon('menu')}</button>
-        <button type="button" id="tt-chat-back">${icon('back')}</button>
+    header.innerHTML = `<button type="button" id="tt-chat-back">${icon('back')}</button>
         <div id="tt-chat-avatar" aria-hidden="true"></div><div class="tt-chat-heading"><h1 id="tt-chat-title"></h1><span id="tt-chat-subtitle"></span></div>
         <input type="search" id="tt-chat-search-input" autocomplete="off" enterkeyhint="search" hidden>
         <button type="button" id="tt-chat-search" aria-controls="form_character_search_form"></button>
         <button type="button" id="tt-chat-more" aria-haspopup="dialog" aria-controls="tt-chat-actions">${icon('more')}</button>
         <div id="tt-chat-feedback" role="status" hidden><span></span><button type="button"></button></div>`;
+
     const tabs = document.createElement('nav');
     tabs.id = 'tt-chat-tabs';
-    tabs.tabIndex = -1;
-    tabs.setAttribute('aria-label', t('Chat navigation'));
+    tabs.setAttribute('aria-label', t('Main navigation'));
+
     const routes = [
-        ['roles', 'Characters', 'users'], ['chat', 'Current conversation', 'users'],
-        ['history', 'Conversation archives', 'history'], ['more', 'Settings', 'settings'],
+        ['roles', 'Chats', 'chat'],
+        ['ai', 'AI', 'cpu'],
+        ['library', 'Library', 'layers'],
+        ['more', 'Settings', 'settings'],
+        ['chat', 'Current conversation', 'chat'],
+        ['history', 'Conversation archives', 'history'],
     ];
+    const bottomTabs = [
+        ['roles', 'Chats', 'chat'],
+        ['ai', 'AI', 'cpu'],
+        ['library', 'Library', 'layers'],
+        ['more', 'Settings', 'settings'],
+    ];
+
     const routeList = document.createElement('div');
     routeList.className = 'tt-nav-routes';
-    // Telegram's drawer lists app-level places. Chat-specific actions (history,
-    // new chat) live in the conversation's own menu instead of greyed-out rows.
-    const drawerItems = [
-        ['route', 'roles', 'Characters', 'users'],
-        ['panel', 'PersonaManagement', 'Persona Management', 'user'],
-        ['panel', 'WorldInfo', 'World Info', 'book'],
-        ['panel', 'rm_extensions_block', 'Extensions', 'puzzle'],
-        ['route', 'more', 'Settings', 'settings'],
-    ];
-    const shortcutPanels = drawerItems.filter(([kind]) => kind === 'panel').map(([, id]) => id);
-    for (const [kind, target, label, glyph] of drawerItems) {
+    for (const [target, label, glyph] of bottomTabs) {
         const button = document.createElement('button');
         button.type = 'button';
-        if (kind === 'route') button.dataset.ttRoute = target;
-        else button.dataset.ttShortcut = target;
-        button.innerHTML = `${icon(glyph)}<span></span>`;
-        button.querySelector('span').textContent = t(label);
-        button.addEventListener('click', () => {
-            if (kind === 'route' && view === target && routeReady) {
-                setNavigation(false, { restoreFocus: true });
-                return;
-            }
-            void (kind === 'route' ? navigate(target) : openPanel(target, t(label)));
-        });
+        button.dataset.ttRoute = target;
+        button.innerHTML = `<span class="tt-tab-icon">${icon(glyph)}</span><span class="tt-tab-label"></span>`;
+        button.querySelector('.tt-tab-label').textContent = t(label);
+        button.addEventListener('click', () => void navigate(target));
         routeList.append(button);
     }
-    const drawerProfile = document.createElement('div');
-    drawerProfile.id = 'tt-nav-profile';
-    drawerProfile.innerHTML = `<div id="tt-nav-profile-avatar" aria-hidden="true">T</div><strong>TauriTavern</strong><small></small><button type="button" id="tt-nav-theme">${icon('moon')}</button>`;
-    drawerProfile.querySelector('small').textContent = t('Your personal tavern');
-    const currentChat = document.createElement('button');
-    currentChat.type = 'button';
-    currentChat.id = 'tt-nav-chat';
-    currentChat.innerHTML = '<span class="tt-nav-chat-avatar" aria-hidden="true"></span><span><strong id="tt-nav-chat-name"></strong><small id="tt-nav-chat-status"></small></span>';
-    currentChat.addEventListener('click', () => void navigate('chat'));
-    const currentHeading = document.createElement('h2');
-    currentHeading.className = 'tt-nav-section-title';
-    currentHeading.textContent = t('Current conversation');
-    tabs.append(drawerProfile, routeList, currentHeading, currentChat);
+    tabs.append(routeList);
+
+    function buildHubGroup(container, items) {
+        let section;
+        let previousGroup;
+        for (const { id, title: label, description, icon: glyph, group } of items) {
+            if (group !== previousGroup) {
+                const heading = document.createElement('h2');
+                heading.textContent = t(group);
+                section = document.createElement('div');
+                section.className = 'tt-settings-group';
+                section.append(heading);
+                container.append(section);
+                previousGroup = group;
+            }
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.ttPanel = id;
+            button.dataset.ttSettingKey = id;
+            button.innerHTML = `<span class="tt-settings-icon" data-icon="${glyph}">${icon(glyph)}</span><span class="tt-settings-copy"><strong></strong><small></small></span>${icon('chevron')}`;
+            button.querySelector('strong').textContent = t(label);
+            button.querySelector('small').textContent = t(description);
+            button.addEventListener('click', () => void openPanel(id, t(label)));
+            section.append(button);
+        }
+    }
+
+    // AI Hub (Keep-Alive root tab)
+    const aiPanel = document.createElement('section');
+    aiPanel.id = 'tt-ai-panel';
+    aiPanel.className = 'tt-hub-panel';
+    aiPanel.hidden = true;
+    aiPanel.setAttribute('aria-label', t('AI'));
+    aiPanel.tabIndex = -1;
+    const aiStatusGroup = document.createElement('div');
+    aiStatusGroup.className = 'tt-settings-group';
+    const aiStatusCard = document.createElement('button');
+    aiStatusCard.type = 'button';
+    aiStatusCard.id = 'tt-ai-status-card';
+    aiStatusCard.className = 'tt-status-row';
+    aiStatusCard.innerHTML = `<span class="tt-status-dot-wrap"><span class="tt-status-dot" aria-hidden="true"></span></span><span class="tt-settings-copy"><strong id="tt-ai-status-title"></strong><small id="tt-ai-status-sub"></small></span>${icon('chevron')}`;
+    aiStatusCard.addEventListener('click', () => void openPanel('rm_api_block', t('API Connections')));
+    aiStatusGroup.append(aiStatusCard);
+    aiPanel.append(aiStatusGroup);
+    buildHubGroup(aiPanel, panels.filter(item => item.tab === 'ai'));
+
+    // Library Hub (Keep-Alive root tab)
+    const libraryPanel = document.createElement('section');
+    libraryPanel.id = 'tt-library-panel';
+    libraryPanel.className = 'tt-hub-panel';
+    libraryPanel.hidden = true;
+    libraryPanel.setAttribute('aria-label', t('Library'));
+    libraryPanel.tabIndex = -1;
+    buildHubGroup(libraryPanel, panels.filter(item => item.tab === 'library'));
+
+    // Settings Hub (Keep-Alive root tab)
     const more = document.createElement('section');
     more.id = 'tt-more-panel';
+    more.className = 'tt-hub-panel';
     more.hidden = true;
     more.setAttribute('aria-label', t('Settings'));
     more.tabIndex = -1;
-    const panels = mobileSettingsNavigation;
+
     const settingsIntro = document.createElement('div');
     settingsIntro.className = 'tt-settings-profile';
-    settingsIntro.innerHTML = `<span class="tt-settings-avatar" aria-hidden="true">${icon('chat')}</span><div><strong>TauriTavern</strong><small></small></div>`;
+    settingsIntro.innerHTML = `<span class="tt-settings-avatar" aria-hidden="true">${icon('chat')}</span><div class="tt-settings-profile-copy"><strong>TauriTavern</strong><small></small></div>`;
     settingsIntro.querySelector('small').textContent = t('Make yourself at home');
-    more.append(settingsIntro);
+
+    const settingsSearchWrap = document.createElement('div');
+    settingsSearchWrap.className = 'tt-settings-search-wrap';
     const settingsSearch = document.createElement('label');
     settingsSearch.id = 'tt-settings-search';
     settingsSearch.innerHTML = `${icon('search')}<input type="search">`;
     settingsSearch.querySelector('input').placeholder = t('Search settings');
     settingsSearch.querySelector('input').setAttribute('aria-label', t('Search settings'));
-    more.append(settingsSearch);
-    let section;
-    let previousGroup;
-    for (const { id, title: label, description, icon: glyph, group } of panels) {
-        if (group !== previousGroup) {
-            const heading = document.createElement('h2');
-            heading.textContent = t(group);
-            section = document.createElement('div');
-            section.className = 'tt-settings-group';
-            section.append(heading);
-            more.append(section);
-            previousGroup = group;
-        }
+    settingsSearchWrap.append(settingsSearch);
+
+    const themeGroup = document.createElement('div');
+    themeGroup.className = 'tt-settings-group';
+    const themeHeading = document.createElement('h2');
+    themeHeading.textContent = t('Color theme');
+    const themeControl = document.createElement('div');
+    themeControl.id = 'tt-theme-switcher';
+    themeControl.className = 'tt-segmented';
+    themeControl.setAttribute('role', 'radiogroup');
+    themeControl.setAttribute('aria-label', t('Color theme'));
+    const schemeLabels = [
+        ['day', 'Day', 'sun'],
+        ['night', 'Night', 'moon'],
+        ['oled', 'OLED', 'contrast'],
+    ];
+    for (const [scheme, label, glyph] of schemeLabels) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.dataset.ttPanel = id;
-        button.dataset.ttSettingKey = id;
-        button.innerHTML = `<span class="tt-settings-icon" data-icon="${glyph}">${icon(glyph)}</span><span class="tt-settings-copy"><strong></strong><small></small></span>${icon('chevron')}`;
-        button.querySelector('strong').textContent = t(label);
-        button.querySelector('small').textContent = t(description);
-        button.addEventListener('click', () => void openPanel(id, t(label)));
-        section.append(button);
+        button.dataset.ttScheme = scheme;
+        button.setAttribute('role', 'radio');
+        button.innerHTML = `${icon(glyph)}<span></span>`;
+        button.querySelector('span').textContent = t(label);
+        button.addEventListener('click', () => setTheme(scheme));
+        themeControl.append(button);
     }
+    themeGroup.append(themeHeading, themeControl);
+
+    const selectSheet = document.createElement('div');
+    selectSheet.id = 'tt-global-select-sheet';
+    selectSheet.className = 'tt-sp-sheet';
+    selectSheet.hidden = true;
+    selectSheet.innerHTML = `<button type="button" class="tt-sp-sheet-scrim" tabindex="-1"></button>
+        <div class="tt-sp-dialog" role="dialog" aria-modal="true" aria-labelledby="tt-global-select-title" tabindex="-1">
+            <div class="tt-sp-grabber" aria-hidden="true"></div>
+            <div class="tt-sp-sheet-head"><h2 id="tt-global-select-title"></h2></div>
+            <div class="tt-sp-sheet-body"></div>
+            <div class="tt-sp-sheet-actions"><button type="button"></button></div>
+        </div>`;
+    const selectSheetTitle = selectSheet.querySelector('#tt-global-select-title');
+    const selectSheetBody = selectSheet.querySelector('.tt-sp-sheet-body');
+    const selectSheetDialog = selectSheet.querySelector('.tt-sp-dialog');
+    const selectSheetCancel = selectSheet.querySelector('.tt-sp-sheet-actions button');
+    selectSheet.querySelector('.tt-sp-sheet-scrim').setAttribute('aria-label', t('Close'));
+    selectSheetCancel.textContent = t('Cancel');
+    let selectSheetOrigin = null;
+
+    function closeSelectSheet() {
+        if (selectSheet.hidden) return false;
+        selectSheet.hidden = true;
+        selectSheetBody.replaceChildren();
+        selectSheetOrigin?.focus?.({ preventScroll: true });
+        selectSheetOrigin = null;
+        return true;
+    }
+    selectSheet.querySelector('.tt-sp-sheet-scrim').addEventListener('click', () => closeSelectSheet());
+    selectSheetCancel.addEventListener('click', () => closeSelectSheet());
+
+    function selectTitleOf(select, explicit) {
+        if (explicit) return explicit;
+        const aria = select.getAttribute('aria-label')?.trim();
+        if (aria) return aria;
+        if (select.id) {
+            const label = document.querySelector(`label[for="${select.id}"]`)?.textContent?.trim();
+            if (label) return label;
+        }
+        const ancestorLabel = select.closest('label')?.querySelector('span, strong')?.textContent?.trim();
+        return ancestorLabel || select.title?.trim() || t('Select option');
+    }
+
+    function openSelectSheet(select, { title, origin, onSelect } = {}) {
+        if (!select || select.multiple) return;
+        const options = [...select.options].filter(opt => !opt.hidden);
+        if (!options.length) return;
+        selectSheetTitle.textContent = selectTitleOf(select, title);
+        selectSheetBody.replaceChildren();
+        const list = document.createElement('div');
+        list.className = 'tt-sp-options';
+        list.setAttribute('role', 'radiogroup');
+        list.setAttribute('aria-labelledby', selectSheetTitle.id);
+
+        const buttons = [];
+        for (const opt of options) {
+            const optionBtn = document.createElement('button');
+            optionBtn.type = 'button';
+            optionBtn.className = 'tt-sp-option';
+            optionBtn.setAttribute('role', 'radio');
+            optionBtn.setAttribute('aria-checked', String(opt.selected));
+            optionBtn.disabled = opt.disabled;
+            optionBtn.innerHTML = '<span class="tt-sp-radio" aria-hidden="true"></span><span></span>';
+            const label = (opt.textContent || opt.label || opt.value).trim();
+            optionBtn.lastElementChild.textContent = label;
+            optionBtn.addEventListener('click', () => {
+                if (select.value !== opt.value) {
+                    select.value = opt.value;
+                    select.dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
+                    select.dispatchEvent(new document.defaultView.Event('change', { bubbles: true }));
+                }
+                onSelect?.();
+                closeSelectSheet();
+            });
+            buttons.push(optionBtn);
+            list.append(optionBtn);
+        }
+
+        let searchField = null;
+        if (options.length > 8) {
+            const searchWrap = document.createElement('label');
+            searchWrap.className = 'tt-sp-search';
+            searchField = document.createElement('input');
+            searchField.type = 'search';
+            searchField.placeholder = t('Filter options');
+            searchWrap.append(searchField);
+            const empty = document.createElement('p');
+            empty.className = 'tt-sp-options-empty';
+            empty.textContent = t('No matching options.');
+            empty.hidden = true;
+            searchField.addEventListener('input', () => {
+                const query = searchField.value.trim().toLowerCase();
+                let visibleCount = 0;
+                for (const btn of buttons) {
+                    const matched = !query || btn.lastElementChild.textContent.toLowerCase().includes(query);
+                    btn.hidden = !matched;
+                    if (matched) visibleCount += 1;
+                }
+                empty.hidden = visibleCount > 0;
+            });
+            selectSheetBody.append(searchWrap, list, empty);
+        } else {
+            selectSheetBody.append(list);
+        }
+
+        selectSheetOrigin = origin || select;
+        selectSheet.hidden = false;
+        const checked = list.querySelector('[aria-checked="true"]');
+        (searchField || checked || selectSheetDialog).focus?.({ preventScroll: true });
+    }
+
+    const languageRow = document.createElement('button');
+    languageRow.type = 'button';
+    languageRow.id = 'tt-language-row';
+    languageRow.className = 'tt-language-row';
+    languageRow.hidden = true;
+    languageRow.innerHTML = `<span class="tt-settings-icon" data-icon="globe">${icon('globe')}</span><span class="tt-settings-copy"><strong></strong></span><span id="tt-language-current" class="tt-row-value"></span>`;
+    languageRow.querySelector('strong').textContent = t('Interface language');
+    function syncLanguageRow() {
+        const nativeLang = document.getElementById('ui_language_select');
+        const available = Boolean(nativeLang && nativeLang.options?.length);
+        syncBooleanProperty(languageRow, 'hidden', !available);
+        if (!available) return;
+        const selectedText = nativeLang.selectedOptions?.[0]?.textContent?.trim() || nativeLang.value;
+        syncText(languageRow.querySelector('#tt-language-current'), selectedText);
+    }
+    languageRow.addEventListener('click', () => {
+        const nativeLang = document.getElementById('ui_language_select');
+        if (!nativeLang || !nativeLang.options?.length) return;
+        openSelectSheet(nativeLang, { title: t('Interface language'), origin: languageRow, onSelect: syncLanguageRow });
+    });
+    themeGroup.append(languageRow);
+
+    const currentChatGroup = document.createElement('div');
+    currentChatGroup.className = 'tt-settings-group';
+    const currentChatHeading = document.createElement('h2');
+    currentChatHeading.textContent = t('Current conversation');
+    const currentChat = document.createElement('button');
+    currentChat.type = 'button';
+    currentChat.id = 'tt-nav-chat';
+    currentChat.className = 'tt-current-chat-row';
+    currentChat.innerHTML = `<span class="tt-nav-chat-avatar" aria-hidden="true"></span><span class="tt-settings-copy"><strong id="tt-nav-chat-name"></strong><small id="tt-nav-chat-status"></small></span>${icon('chevron')}`;
+    currentChat.addEventListener('click', () => void navigate('chat'));
+    currentChatGroup.append(currentChatHeading, currentChat);
+
+    const settingsDefaultGroups = document.createElement('div');
+    settingsDefaultGroups.className = 'tt-settings-default-groups';
+    settingsDefaultGroups.append(themeGroup, currentChatGroup);
+    buildHubGroup(settingsDefaultGroups, panels.filter(item => item.tab === 'more'));
+
+    const settingsSearchResults = document.createElement('div');
+    settingsSearchResults.className = 'tt-settings-search-results';
+    settingsSearchResults.hidden = true;
+    buildHubGroup(settingsSearchResults, panels);
+
     const settingsEmpty = document.createElement('p');
     settingsEmpty.id = 'tt-settings-empty';
     settingsEmpty.setAttribute('role', 'status');
     settingsEmpty.textContent = t('No matching settings');
     settingsEmpty.hidden = true;
-    more.append(settingsEmpty);
+
+    more.append(settingsIntro, settingsSearchWrap, settingsDefaultGroups, settingsSearchResults, settingsEmpty);
+
     settingsSearch.querySelector('input').addEventListener('input', event => {
         const query = event.target.value.trim().toLocaleLowerCase();
+        const searching = Boolean(query);
+        settingsDefaultGroups.hidden = searching;
+        settingsSearchResults.hidden = !searching;
+        if (!searching) {
+            settingsEmpty.hidden = true;
+            return;
+        }
         let found = false;
-        for (const group of more.querySelectorAll('.tt-settings-group')) {
+        for (const group of settingsSearchResults.querySelectorAll('.tt-settings-group')) {
             let groupFound = false;
             for (const button of group.querySelectorAll('button')) {
                 button.hidden = !button.textContent.toLocaleLowerCase().includes(query);
@@ -132,18 +347,16 @@ export function installMobileChatShell({
         }
         settingsEmpty.hidden = found;
     });
+
     body.prepend(header);
-    const scrim = document.createElement('button');
-    scrim.id = 'tt-chat-nav-scrim';
-    scrim.type = 'button';
-    scrim.setAttribute('aria-label', t('Close navigation'));
-    // Telegram-style pages that stand in for native settings panels on phones.
+
     const pageSection = document.createElement('section');
     pageSection.id = 'tt-settings-page';
     pageSection.hidden = true;
     pageSection.tabIndex = -1;
+    const pageCache = new Map();
     let settingsPage;
-    body.append(scrim, more, pageSection, tabs);
+
     const actions = document.createElement('section');
     actions.id = 'tt-chat-actions';
     actions.hidden = true;
@@ -155,8 +368,7 @@ export function installMobileChatShell({
     actionScrim.type = 'button';
     actionScrim.hidden = true;
     actionScrim.setAttribute('aria-label', t('Close'));
-    // One floating "new" action, like Telegram's pencil. Its menu rows click the
-    // native create/import buttons, which keep owning the actual logic.
+
     const fab = document.createElement('button');
     fab.type = 'button';
     fab.id = 'tt-roles-fab';
@@ -166,7 +378,9 @@ export function installMobileChatShell({
     fab.setAttribute('aria-controls', 'tt-chat-actions');
     fab.setAttribute('aria-expanded', 'false');
     fab.innerHTML = icon('pencil');
-    body.append(actionScrim, actions, fab);
+
+    body.append(aiPanel, libraryPanel, more, pageSection, tabs, actionScrim, actions, fab, selectSheet);
+
     const connectButton = document.createElement('button');
     connectButton.type = 'button';
     connectButton.id = 'tt-compose-connect';
@@ -174,31 +388,34 @@ export function installMobileChatShell({
     connectButton.innerHTML = icon('connection');
     connectButton.addEventListener('click', () => void openPanel('rm_api_block', t('API Connections')));
     document.getElementById('rightSendForm')?.append(connectButton);
+
     body.classList.add('tt-mobile-chat-shell');
     let view = 'roles';
+    let activeRootTab = 'roles';
     let actionsOrigin;
-    // Telegram keeps list search in the app bar; the native field stays the
-    // single owner of the query and this flag only controls its visibility.
     let searchingRoles = false;
+    let searchingPage = false;
     let panelTitle = '';
     let panelId = '';
     let panelAnchor = '';
+    let rolesLoaded = false;
     let routeReady = false;
     const trail = [];
     let operation = 0;
     let disposed = false;
     let retry;
     let controller;
-    let theme = document.defaultView.localStorage.getItem('tt-chat-color-scheme') === 'night' ? 'night' : 'day';
+
+    const storedTheme = document.defaultView.localStorage.getItem('tt-chat-color-scheme');
+    let theme = COLOR_SCHEMES.includes(storedTheme) ? storedTheme : 'day';
     const previousTheme = body.dataset.ttColorScheme;
-    const wideScreen = document.defaultView.matchMedia('(min-width: 960px)');
     const chatSurface = document.getElementById('sheld');
     const previousInert = chatSurface.inert;
+
     const title = header.querySelector('#tt-chat-title');
     title.tabIndex = -1;
     const subtitle = header.querySelector('#tt-chat-subtitle');
     const backButton = header.querySelector('#tt-chat-back');
-    const menuButton = header.querySelector('#tt-chat-menu');
     const searchButton = header.querySelector('#tt-chat-search');
     const moreButton = header.querySelector('#tt-chat-more');
     const avatar = header.querySelector('#tt-chat-avatar');
@@ -206,29 +423,27 @@ export function installMobileChatShell({
     const retryButton = feedback.querySelector('button');
     const heading = header.querySelector('.tt-chat-heading');
     const searchInput = header.querySelector('#tt-chat-search-input');
+
     searchInput.placeholder = t('Search');
     searchInput.setAttribute('aria-label', t('Search'));
     backButton.setAttribute('aria-label', t('Back'));
-    menuButton.setAttribute('aria-label', t('Open navigation'));
     moreButton.setAttribute('aria-label', t('Chat actions'));
-    const themeButton = tabs.querySelector('#tt-nav-theme');
-    themeButton.setAttribute('aria-label', t('Night mode'));
     retryButton.textContent = t('Retry');
+
+    function setTheme(next) {
+        if (!COLOR_SCHEMES.includes(next)) return;
+        theme = next;
+        document.defaultView.localStorage.setItem('tt-chat-color-scheme', theme);
+        renderTheme();
+    }
 
     function renderTheme() {
         body.dataset.ttColorScheme = theme;
-        themeButton.setAttribute('aria-pressed', String(theme === 'night'));
-        themeButton.setAttribute('aria-label', t(theme === 'night' ? 'Day mode' : 'Night mode'));
-        themeButton.innerHTML = icon(theme === 'night' ? 'sun' : 'moon');
-    }
-
-    function setNavigation(open, { restoreFocus = false } = {}) {
-        syncAttribute(body, 'data-tt-nav-open', String(open));
-        syncAttribute(menuButton, 'aria-expanded', String(open));
-        syncBooleanProperty(tabs, 'inert', !open && !wideScreen.matches);
-        syncBooleanProperty(scrim, 'hidden', !open);
-        syncBooleanProperty(chatSurface, 'inert', open && !wideScreen.matches || view !== 'chat' || !actions.hidden);
-        if (restoreFocus && !wideScreen.matches) (menuButton.hidden ? backButton : menuButton).focus({ preventScroll: true });
+        for (const button of themeControl.querySelectorAll('button[data-tt-scheme]')) {
+            const active = button.dataset.ttScheme === theme;
+            button.setAttribute('aria-checked', String(active));
+        }
+        onBackdropChange();
     }
 
     function setActions(open, { restoreFocus = false } = {}) {
@@ -258,7 +473,9 @@ export function installMobileChatShell({
     function changeView(target, direction = 'forward') {
         body.dataset.ttMotion = direction;
         if (target.view !== 'roles') closeRoleSearch({ render: false });
+        if (target.view !== 'page') searchingPage = false;
         view = target.view;
+        if (ROOT_TABS.has(view)) activeRootTab = view;
         panelId = target.panelId || '';
         panelAnchor = target.anchor || '';
         panelTitle = target.title || '';
@@ -268,36 +485,53 @@ export function installMobileChatShell({
     function render() {
         if (disposed) return;
         const chat = getChat();
-        syncBooleanProperty(connectButton, 'hidden', chat.connected !== false);
-        syncAttribute(body, 'data-tt-connected', String(chat.connected !== false));
-        syncAttribute(body, 'data-tt-chat-view', view);
+        const isRoot = ROOT_TABS.has(view);
+        const connected = chat.connected !== false;
+        syncBooleanProperty(connectButton, 'hidden', connected);
+        syncAttribute(body, 'data-tt-connected', String(connected));
+        if (syncAttribute(body, 'data-tt-chat-view', view)) onBackdropChange();
+        syncAttribute(body, 'data-tt-root-tab', String(isRoot));
         syncAttribute(body, 'data-tt-roles-search', String(view === 'roles' && searchingRoles));
-        // Like Telegram, sender names only matter when several speakers share a chat.
+        const canSearchPage = view === 'page' && Boolean(settingsPage?.searchable);
+        syncAttribute(body, 'data-tt-page-search', String(canSearchPage && searchingPage));
         syncAttribute(body, 'data-tt-group-chat', String(Boolean(chat.group)));
-        setNavigation(body.dataset.ttNavOpen === 'true');
+        syncBooleanProperty(chatSurface, 'inert', view !== 'chat' || !actions.hidden);
+
+        syncBooleanProperty(aiPanel, 'hidden', view !== 'ai');
+        syncBooleanProperty(libraryPanel, 'hidden', view !== 'library');
         syncBooleanProperty(more, 'hidden', view !== 'more');
         syncBooleanProperty(pageSection, 'hidden', view !== 'page');
-        // Connection status and other native state can change behind the page.
+        syncBooleanProperty(tabs, 'hidden', !isRoot);
+
         if (view === 'page') settingsPage?.refresh();
-        syncText(title, view === 'roles' ? getCharacterGroup() || t('Characters') : view === 'chat' ? chat.title || t('Choose a character')
-            : view === 'panel' || view === 'page' ? panelTitle : t(routes.find(([route]) => route === view)[1]));
-        syncText(subtitle, view === 'chat' ? chat.status : view === 'roles'
-            ? t('Your characters, one conversation away') : view === 'history'
-                ? chat.title : view === 'panel' ? t(panels.find(panel => panel.id === panelId)?.description || '') : '');
-        // Telegram turns the app bar itself into the search field.
+
+        syncText(aiStatusCard.querySelector('#tt-ai-status-title'), connected ? t('API Connected') : t('API Disconnected'));
+        syncText(aiStatusCard.querySelector('#tt-ai-status-sub'), connected ? t('Ready to generate replies') : t('Tap to configure your API connection'));
+        syncAttribute(aiStatusCard, 'data-tt-connected', String(connected));
+
+        const routeMeta = routes.find(([route]) => route === view);
+        const currentPanel = panelId.replace(/^native:/, '');
+        syncText(title, view === 'roles' ? getCharacterGroup() || t('Chats')
+            : view === 'chat' ? chat.title || t('Choose a character')
+                : view === 'panel' || view === 'page' ? panelTitle : t(routeMeta ? routeMeta[1] : 'Chats'));
+        syncText(subtitle, view === 'chat' ? chat.status
+            : view === 'history' ? chat.title
+                : view === 'panel' ? t(panels.find(panel => panel.id === currentPanel)?.description || '') : '');
+
         const searching = view === 'roles' && searchingRoles;
-        syncBooleanProperty(backButton, 'hidden', view === 'roles' && !searching && !getCharacterGroup());
-        syncBooleanProperty(menuButton, 'hidden', view !== 'roles' || searching);
+        syncBooleanProperty(backButton, 'hidden', isRoot && trail.length === 0 && !searching && !(view === 'roles' && getCharacterGroup()));
         syncBooleanProperty(heading, 'hidden', searching);
         syncBooleanProperty(searchInput, 'hidden', !searching);
         syncBooleanProperty(avatar, 'hidden', view !== 'chat');
-        syncBooleanProperty(searchButton, 'hidden', view !== 'roles');
-        if (syncAttribute(searchButton, 'aria-expanded', String(searchingRoles))) {
-            searchButton.innerHTML = icon(searchingRoles ? 'close' : 'search');
+        syncBooleanProperty(searchButton, 'hidden', view !== 'roles' && !canSearchPage);
+        const searchActive = (view === 'roles' && searchingRoles) || (canSearchPage && searchingPage);
+        if (syncAttribute(searchButton, 'aria-expanded', String(searchActive))) {
+            searchButton.innerHTML = icon(searchActive ? 'close' : 'search');
         }
-        syncAttribute(searchButton, 'aria-label', t(searchingRoles ? 'Close search' : 'Search'));
+        syncAttribute(searchButton, 'aria-label', t(searchActive ? 'Close search' : 'Search'));
         syncBooleanProperty(moreButton, 'hidden', view !== 'chat');
         syncBooleanProperty(fab, 'hidden', view !== 'roles' || searchingRoles);
+
         const image = chat.avatar ? `url(${JSON.stringify(chat.avatar)})` : '';
         const initial = chat.title ? [...chat.title][0].toUpperCase() : 'T';
         syncText(avatar, image ? '' : initial);
@@ -306,12 +540,14 @@ export function installMobileChatShell({
         currentChat.querySelector('.tt-nav-chat-avatar').style.backgroundImage = image;
         syncText(currentChat.querySelector('strong'), chat.title || t('Choose a character'));
         syncText(currentChat.querySelector('small'), chat.status);
-        syncBooleanProperty(currentChat, 'hidden', !chat.title);
-        syncBooleanProperty(currentHeading, 'hidden', !chat.title);
-        const currentPanel = panelId.replace(/^native:/, '');
+        syncBooleanProperty(currentChatGroup, 'hidden', !chat.title);
+        syncLanguageRow();
+
+        const ownerTab = (view === 'panel' || view === 'page')
+            ? (panels.find(panel => panel.id === currentPanel)?.tab || activeRootTab)
+            : (isRoot ? view : activeRootTab);
         for (const button of routeList.querySelectorAll('button')) {
-            const active = button.dataset.ttShortcut ? (view === 'panel' || view === 'page') && currentPanel === button.dataset.ttShortcut
-                : button.dataset.ttRoute === ((view === 'panel' || view === 'page') && !shortcutPanels.includes(currentPanel) ? 'more' : view);
+            const active = button.dataset.ttRoute === ownerTab;
             syncAttribute(button, 'aria-current', active ? 'page' : null);
         }
     }
@@ -323,7 +559,6 @@ export function installMobileChatShell({
         retryButton.hidden = !action;
     }
 
-    /** Leave list search mode and clear the native filter it drove. */
     function closeRoleSearch({ render: rerender = true } = {}) {
         if (!searchingRoles) return false;
         searchingRoles = false;
@@ -343,7 +578,6 @@ export function installMobileChatShell({
         document.getElementById('option_start_new_chat')?.click();
     }
 
-    /** Things you do to this conversation, as in Telegram's chat menu. */
     function chatActionItems() {
         return [
             ['New conversation', 'newChat', startNewChat],
@@ -359,28 +593,52 @@ export function installMobileChatShell({
             ['Create New Character', 'userPlus', () => openPanel('character-create', t('Create New Character'))],
             ['Import Character from File', 'import', () => document.getElementById('character_import_button')?.click()],
             ['Import content from external URL', 'globe', () => document.getElementById('external_import_button')?.click()],
+            ['Manage groups', 'layers', () => document.querySelector('#tt-character-groups .tt-folder-manage')?.click()],
         ];
     }
 
-    // Some native lists (personas) render only when their drawer opens; let
-    // the runtime fill them before the page mirrors them.
     async function showSettingsPage(id, signal, state) {
         const schema = settingsPages[id];
         const nativePanel = schema.nativePanel || id;
+        searchingPage = Boolean(state?.query);
+        let cached = !state && pageCache.get(id);
+        if (cached) {
+            const prep = preparePage(nativePanel, signal);
+            if (prep && typeof prep.then === 'function') {
+                void prep.then(() => {
+                    if (!disposed && !signal?.aborted && settingsPage === cached) {
+                        cached.refresh();
+                    }
+                });
+            }
+            settingsPage = cached;
+            if (pageSection.firstElementChild !== cached.element) {
+                pageSection.replaceChildren(cached.element);
+                pageSection.scrollTop = 0;
+            }
+            cached.refresh();
+            return;
+        }
+        pageSection.replaceChildren();
         await preparePage(nativePanel, signal);
-        if (signal?.aborted) return;
-        settingsPage = renderSettingsPage({
+        if (disposed || signal?.aborted) return;
+        pageCache.get(id)?.dispose();
+        cached = renderSettingsPage({
             document, schema, translate: t, state,
             save: saveSettings,
             openNative: () => openPanel(`native:${nativePanel}`, panelTitle),
             openPage: openPanel,
         });
-        pageSection.replaceChildren(settingsPage.element);
+        pageCache.set(id, cached);
+        settingsPage = cached;
+        pageSection.replaceChildren(cached.element);
         pageSection.scrollTop = 0;
     }
 
     function scrollContainer() {
         if (view === 'page') return pageSection;
+        if (view === 'ai') return aiPanel;
+        if (view === 'library') return libraryPanel;
         if (view === 'more') return more;
         if (view === 'roles') return document.getElementById('rm_print_characters_block');
         if (view === 'chat') return document.getElementById('chat');
@@ -391,10 +649,12 @@ export function installMobileChatShell({
     }
 
     function currentRoute() {
-        return { view, panelId, title: panelTitle, anchor: panelAnchor,
+        return {
+            view, panelId, title: panelTitle, anchor: panelAnchor,
             scrollTop: scrollContainer()?.scrollTop || 0,
             focusKey: document.activeElement?.closest('[data-tt-setting-key]')?.dataset.ttSettingKey,
-            settingsState: settingsPage?.getState() };
+            settingsState: settingsPage?.getState?.(),
+        };
     }
 
     function canOpen(target) {
@@ -412,45 +672,71 @@ export function installMobileChatShell({
         const previousTrail = [...trail];
         const changed = previous.view !== target.view || previous.panelId !== (target.panelId || '') || previous.anchor !== (target.anchor || '');
         routeReady = false;
-        if (changed && history === 'back') trail.pop();
-        else if (changed && history === 'push') {
-            if (target.view === 'roles') trail.length = 0;
-            else if (target.view === 'chat') trail.splice(0, trail.length, { view: 'roles' });
-            else trail.push(previous);
+        if (changed && history === 'back') {
+            trail.pop();
+        } else if (changed && history === 'push') {
+            if (direction === 'tab' || target.view === 'roles' || (ROOT_TABS.has(target.view) && ROOT_TABS.has(previous.view))) {
+                trail.length = 0;
+            } else if (target.view === 'chat') {
+                trail.splice(0, trail.length, { view: 'roles' });
+            } else {
+                trail.push(previous);
+            }
         }
         const ticket = ++operation;
         controller?.abort();
         const request = new document.defaultView.AbortController();
         controller = request;
-        setNavigation(false);
-        closePanels();
-        settingsPage?.dispose();
-        settingsPage = undefined;
-        pageSection.replaceChildren();
-        changeView(target, direction);
-        const action = target.view === 'roles' ? showCharacters
-            : target.view === 'history' ? showHistory
-                : target.view === 'panel' ? signal => showPanel(target.panelId, signal, { anchor: target.anchor })
-                    : target.view === 'page' ? signal => showSettingsPage(target.panelId, signal, target.settingsState) : null;
-        message(action ? t('Loading…') : '');
-        pageSection.setAttribute('aria-busy', String(target.view === 'page'));
+
+        if (previous.view === 'panel' || previous.view === 'history' || (previous.view === 'roles' && target.view !== 'roles')) {
+            closePanels();
+        }
+        if (target.view !== 'page') {
+            settingsPage?.closeSheet();
+            settingsPage = undefined;
+            pageSection.replaceChildren();
+        }
+
+        const effectiveDirection = ROOT_TABS.has(target.view) && ROOT_TABS.has(previous.view) ? 'tab' : direction;
+        changeView(target, effectiveDirection);
+
+        let action = null;
+        let showLoading = false;
+        if (target.view === 'roles') {
+            const cached = rolesLoaded;
+            action = async signal => {
+                await showCharacters(signal, { cached });
+                rolesLoaded = true;
+            };
+            showLoading = !cached;
+        } else if (target.view === 'history') {
+            action = showHistory;
+            showLoading = true;
+        } else if (target.view === 'panel') {
+            action = signal => showPanel(target.panelId, signal, { anchor: target.anchor });
+            showLoading = false;
+        } else if (target.view === 'page') {
+            action = signal => showSettingsPage(target.panelId, signal, target.settingsState);
+            showLoading = false;
+        }
+
+        message(showLoading ? t('Loading…') : '');
+        pageSection.setAttribute('aria-busy', 'false');
         render();
         try {
             if (action) await action(request.signal);
             if (disposed || ticket !== operation) return;
             message('');
-            pageSection.setAttribute('aria-busy', 'false');
             routeReady = true;
             render();
             const scroller = scrollContainer();
-            if (scroller && !target.anchor) scroller.scrollTop = target.scrollTop || 0;
+            if (scroller && !target.anchor && target.scrollTop !== undefined) scroller.scrollTop = target.scrollTop || 0;
             const restored = target.focusKey && [...document.querySelectorAll('[data-tt-setting-key]')]
                 .find(node => node.dataset.ttSettingKey === target.focusKey && !node.closest('[hidden]'));
             if (restored) restored.focus({ preventScroll: true });
-            else if (changed && !target.anchor) title.focus({ preventScroll: true });
+            else if (changed && !target.anchor && !ROOT_TABS.has(target.view)) title.focus({ preventScroll: true });
         } catch (error) {
             if (disposed || ticket !== operation || request.signal.aborted) return;
-            pageSection.setAttribute('aria-busy', 'false');
             closePanels();
             if (changed && !recovering) {
                 trail.splice(0, trail.length, ...previousTrail);
@@ -465,6 +751,7 @@ export function installMobileChatShell({
     async function navigate(target, { direction = 'forward' } = {}) {
         if (disposed) return;
         if (!routes.some(([route]) => route === target)) throw new Error(`Unknown chat view: ${target}`);
+        if (ROOT_TABS.has(target) && view === target && routeReady) return;
         if (!canOpen(target)) return;
         await present({ view: target }, { direction });
     }
@@ -473,33 +760,40 @@ export function installMobileChatShell({
         if (disposed) return;
         const destination = panels.find(panel => panel.id === id);
         const anchor = options.anchor || destination?.anchor;
+        const resolvedTitle = label || (destination ? t(destination.title) : t(settingsPages[id]?.title || id));
         id = destination?.target || id;
         if (id === 'app-settings') {
-            if (view !== 'more') await navigate('more');
             const signal = controller?.signal;
             try { await showPanel(id, signal); }
             catch (error) {
-                if (!signal?.aborted) message(`${t('Could not open this view.')} ${error.message}`, () => openPanel(id, label));
+                if (!signal?.aborted) message(`${t('Could not open this view.')} ${error.message}`, () => openPanel(id, resolvedTitle));
             }
             return;
         }
-        if (settingsPages[id]) {
-            await present({ view: 'page', panelId: id, title: label });
+        if (settingsPages[id] && !anchor) {
+            await present({ view: 'page', panelId: id, title: resolvedTitle });
             return;
         }
-        await present({ view: 'panel', panelId: id, title: label, anchor });
+        await present({ view: 'panel', panelId: id, title: resolvedTitle, anchor });
     }
 
     function back() {
+        if (closeSelectSheet()) return true;
         if (!actions.hidden) {
             setActions(false, { restoreFocus: true });
             return true;
         }
-        if (body.dataset.ttNavOpen === 'true') {
-            setNavigation(false, { restoreFocus: true });
+        if (view === 'page' && settingsPage?.closeSheet()) return true;
+        if (view === 'page' && searchingPage) {
+            searchingPage = false;
+            const input = pageSection.querySelector('.tt-sp-search input');
+            if (input && input.value) {
+                input.value = '';
+                input.dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
+            }
+            render();
             return true;
         }
-        if (view === 'page' && settingsPage?.closeSheet()) return true;
         if (view === 'roles' && closeRoleSearch()) {
             searchButton.focus({ preventScroll: true });
             return true;
@@ -509,10 +803,17 @@ export function installMobileChatShell({
             return true;
         }
         if (disposed || view === 'roles') return false;
-        const target = trail.at(-1) || { view: 'roles' };
-        if (!canOpen(target.view)) return true;
-        void present(target, { direction: 'back', history: 'back' });
-        return true;
+        if (trail.length > 0) {
+            const target = trail.at(-1);
+            if (!canOpen(target.view)) return true;
+            void present(target, { direction: 'back', history: 'back' });
+            return true;
+        }
+        if (ROOT_TABS.has(view)) {
+            void present({ view: 'roles' }, { direction: 'tab', history: 'replace' });
+            return true;
+        }
+        return false;
     }
 
     function chatChanged() {
@@ -520,27 +821,18 @@ export function installMobileChatShell({
         else render();
     }
 
+    // Telegram-style header tap opens Character Profile from an active 1-on-1 chat.
+    const openChatProfile = () => {
+        if (view === 'chat' && !getChat().group) {
+            void openPanel('character-card', t('Character profile'));
+        }
+    };
+    avatar.addEventListener('click', openChatProfile);
+    heading.addEventListener('click', openChatProfile);
+
     backButton.addEventListener('click', () => (requestBack || back)());
-    const navigationControls = () => [...tabs.querySelectorAll('button, input')]
-        .filter(node => !node.disabled && !node.closest('[hidden]'));
-    menuButton.addEventListener('click', () => {
-        setActions(false);
-        setNavigation(true);
-        document.defaultView.requestAnimationFrame(() => {
-            if (disposed || body.dataset.ttNavOpen !== 'true') return;
-            const current = routeList.querySelector('[aria-current="page"]:not([hidden])');
-            (current || navigationControls()[0])?.focus({ preventScroll: true });
-        });
-    });
-    scrim.addEventListener('click', () => setNavigation(false, { restoreFocus: true }));
     actionScrim.addEventListener('click', () => setActions(false, { restoreFocus: true }));
-    themeButton.addEventListener('click', () => {
-        theme = theme === 'night' ? 'day' : 'night';
-        document.defaultView.localStorage.setItem('tt-chat-color-scheme', theme);
-        renderTheme();
-    });
-    const resizeNavigation = () => setNavigation(false);
-    wideScreen.addEventListener('change', resizeNavigation);
+
     const onKeyDown = event => {
         if (isComposingKeyboardEvent(event)) return;
         if (event.key === 'Escape' && !actions.hidden) {
@@ -558,40 +850,55 @@ export function installMobileChatShell({
                 const delta = event.key === 'ArrowUp' || event.key === 'Tab' && event.shiftKey ? -1 : 1;
                 buttons[(index + delta + buttons.length) % buttons.length].focus();
             }
-            return;
-        }
-        if (body.dataset.ttNavOpen !== 'true') return;
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            setNavigation(false, { restoreFocus: true });
-        } else if (event.key === 'Tab' && !wideScreen.matches) {
-            event.stopPropagation();
-            const focusable = navigationControls();
-            const first = focusable[0];
-            const last = focusable.at(-1);
-            if (!tabs.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
-            else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }
     };
-    // Own keys while our overlay is open, before upstream drawer shortcuts.
     document.addEventListener('keydown', onKeyDown, true);
-    // These controls own navigation. Avoid the native outside-tap closer
-    // consuming the same gesture first and taking two back steps.
+
+    const isInterceptableSelect = target => Boolean(
+        target && target.tagName === 'SELECT' && !target.multiple && !(target.size > 1)
+        && !target.disabled && !target.hasAttribute('data-tt-native-select'),
+    );
+    const onSelectMouseDown = event => {
+        if (isInterceptableSelect(event.target)) event.preventDefault();
+    };
+    const onSelectClick = event => {
+        if (!isInterceptableSelect(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openSelectSheet(event.target, { origin: event.target });
+    };
+    const onSelectKeyDown = event => {
+        if (isComposingKeyboardEvent(event)) return;
+        if (!selectSheet.hidden && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            closeSelectSheet();
+            return;
+        }
+        if (isInterceptableSelect(event.target) && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
+            event.preventDefault();
+            event.stopPropagation();
+            openSelectSheet(event.target, { origin: event.target });
+        }
+    };
+    document.addEventListener('mousedown', onSelectMouseDown, true);
+    document.addEventListener('click', onSelectClick, true);
+    document.addEventListener('keydown', onSelectKeyDown, true);
+
     for (const surface of [header, tabs, actions, fab]) {
         for (const event of ['mousedown', 'touchstart']) {
             surface.addEventListener(event, event => event.stopPropagation());
         }
     }
+
     const toggleActions = (origin, items) => {
         if (!actions.hidden && actionsOrigin === origin) setActions(false, { restoreFocus: true });
         else openActions(items(), origin);
     };
     moreButton.addEventListener('click', () => toggleActions(moreButton, chatActionItems));
     fab.addEventListener('click', () => toggleActions(fab, createActionItems));
+
     const nativeSearch = () => document.getElementById('character_search_bar');
-    /** Mirror the app-bar query into the native field, which owns filtering. */
     function syncSearch() {
         const field = nativeSearch();
         if (!field || field.value === searchInput.value) return;
@@ -609,7 +916,17 @@ export function installMobileChatShell({
         searchButton.focus({ preventScroll: true });
     });
     searchButton.addEventListener('click', () => {
-        // Like Telegram's clear button: empty the query first, close when already empty.
+        if (view === 'page' && settingsPage?.searchable) {
+            searchingPage = !searchingPage;
+            const input = pageSection.querySelector('.tt-sp-search input');
+            if (!searchingPage && input && input.value) {
+                input.value = '';
+                input.dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
+            }
+            render();
+            if (searchingPage) input?.focus({ preventScroll: true });
+            return;
+        }
         if (searchingRoles && searchInput.value) {
             searchInput.value = '';
             syncSearch();
@@ -631,8 +948,9 @@ export function installMobileChatShell({
     renderTheme();
     render();
     const ready = navigate('roles');
+
     return {
-        ready, navigate, openPanel, back, refresh: render, chatChanged,
+        ready, navigate, openPanel, back, refresh: render, chatChanged, setTheme,
         panelClosed() {
             if (view === 'roles') void present({ view: 'roles' }, { history: 'replace' });
             else if (view === 'history' || view === 'panel') back();
@@ -643,15 +961,27 @@ export function installMobileChatShell({
             controller?.abort();
             unsubscribe();
             closePanels();
-            wideScreen.removeEventListener('change', resizeNavigation);
             document.removeEventListener('keydown', onKeyDown, true);
-            header.remove(); tabs.remove(); more.remove(); scrim.remove(); actions.remove(); actionScrim.remove(); fab.remove();
-            settingsPage?.dispose();
+            document.removeEventListener('mousedown', onSelectMouseDown, true);
+            document.removeEventListener('click', onSelectClick, true);
+            document.removeEventListener('keydown', onSelectKeyDown, true);
+            selectSheet.remove();
+            header.remove();
+            tabs.remove();
+            aiPanel.remove();
+            libraryPanel.remove();
+            more.remove();
+            actions.remove();
+            actionScrim.remove();
+            fab.remove();
+            for (const page of pageCache.values()) page.dispose();
+            pageCache.clear();
+            settingsPage = undefined;
             pageSection.remove();
             connectButton.remove();
             body.classList.remove('tt-mobile-chat-shell');
             delete body.dataset.ttChatView;
-            delete body.dataset.ttNavOpen;
+            delete body.dataset.ttRootTab;
             delete body.dataset.ttConnected;
             delete body.dataset.ttMotion;
             delete body.dataset.ttRolesSearch;

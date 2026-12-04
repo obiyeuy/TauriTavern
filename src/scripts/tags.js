@@ -1535,22 +1535,32 @@ function renderCharacterGroupSelector() {
         bar.id = 'tt-character-groups';
         const select = document.createElement('select');
         select.id = 'tt-character-group';
+        select.hidden = true;
         select.setAttribute('aria-label', t`Character group`);
         select.addEventListener('change', () => selectCharacterGroup(select.value));
+        const tablist = document.createElement('div');
+        tablist.className = 'tt-folder-tabs';
+        tablist.setAttribute('role', 'tablist');
+        tablist.setAttribute('aria-label', t`Character group`);
         const manage = document.createElement('button');
         manage.type = 'button';
-        manage.textContent = t`Manage groups`;
+        manage.className = 'tt-folder-manage';
+        manage.setAttribute('aria-label', t`Manage groups`);
+        manage.title = t`Manage groups`;
+        manage.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.1-2.2a7.5 7.5 0 0 0 .1-1l2-1.5-2-3.4-2.3.9a7.4 7.4 0 0 0-1.7-1l-.4-2.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1L6.4 7.1l-2 3.4 2 1.5a7.5 7.5 0 0 0 .1 1l-2 1.5 2 3.4 2.3-.9a7.4 7.4 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.3.9 2-3.4-2-1.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
         manage.addEventListener('click', () => void onViewTagsListClick({ foldersOnly: true }));
-        bar.append(select, manage);
+        bar.append(select, tablist, manage);
         document.getElementById('charListFixedTop').append(bar);
     }
     const select = bar.querySelector('select');
+    const tablist = bar.querySelector('.tt-folder-tabs');
     const counts = new Map();
     for (const character of characters) {
         for (const tagId of tag_map[character.avatar] || []) counts.set(tagId, (counts.get(tagId) || 0) + 1);
     }
+    const folders = tags.filter(isBogusFolder).sort(compareTagsForSort);
     const options = [new Option(t`All characters`, '')];
-    for (const tag of tags.filter(isBogusFolder).sort(compareTagsForSort)) {
+    for (const tag of folders) {
         options.push(new Option(`${tag.name} (${counts.get(tag.id) || 0})`, tag.id));
     }
     const selected = entitiesFilter.getFilterData(FILTER_TYPES.TAG).selected
@@ -1561,7 +1571,32 @@ function renderCharacterGroupSelector() {
         options.push(multiple);
     }
     select.replaceChildren(...options);
-    select.value = selected.length > 1 ? 'multiple' : selected[0] || '';
+    const activeId = selected.length > 1 ? 'multiple' : selected[0] || '';
+    select.value = activeId;
+    bar.dataset.ttEmpty = String(folders.length === 0);
+
+    const tabs = [];
+    const makeTab = (label, id, count = null) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tt-folder-tab';
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(activeId === id));
+        btn.textContent = label;
+        if (count !== null && count > 0) {
+            const badge = document.createElement('span');
+            badge.className = 'tt-folder-count';
+            badge.textContent = String(count);
+            btn.append(badge);
+        }
+        btn.addEventListener('click', () => selectCharacterGroup(id));
+        return btn;
+    };
+    tabs.push(makeTab(t`All`, ''));
+    for (const tag of folders) {
+        tabs.push(makeTab(tag.name, tag.id, counts.get(tag.id) || 0));
+    }
+    tablist.replaceChildren(...tabs);
 }
 
 async function editCharacterGroupMembers(tag) {
