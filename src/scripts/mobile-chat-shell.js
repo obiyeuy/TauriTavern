@@ -58,7 +58,10 @@ export function installMobileChatShell({
         button.dataset.ttRoute = target;
         button.innerHTML = `<span class="tt-tab-icon">${icon(glyph)}</span><span class="tt-tab-label"></span>`;
         button.querySelector('.tt-tab-label').textContent = t(label);
-        button.addEventListener('click', () => void navigate(target));
+        button.addEventListener('click', () => {
+            if (view === target && routeReady) return;
+            void navigate(target);
+        });
         routeList.append(button);
     }
     tabs.append(routeList);
@@ -686,7 +689,9 @@ export function installMobileChatShell({
         const request = new document.defaultView.AbortController();
         controller = request;
 
-        if (previous.view === 'panel' || previous.view === 'history' || (previous.view === 'roles' && target.view !== 'roles')) {
+        if (previous.view === 'panel' || previous.view === 'history'
+            || (previous.view === 'roles' && target.view !== 'roles')
+            || (previous.view === 'chat' && target.view !== 'chat')) {
             closePanels();
         }
         if (target.view !== 'page') {
@@ -701,7 +706,7 @@ export function installMobileChatShell({
         let action = null;
         let showLoading = false;
         if (target.view === 'roles') {
-            const cached = rolesLoaded;
+            const cached = rolesLoaded && previous.view !== 'roles';
             action = async signal => {
                 await showCharacters(signal, { cached });
                 rolesLoaded = true;
@@ -749,7 +754,6 @@ export function installMobileChatShell({
     async function navigate(target, { direction = 'forward' } = {}) {
         if (disposed) return;
         if (!routes.some(([route]) => route === target)) throw new Error(`Unknown chat view: ${target}`);
-        if (ROOT_TABS.has(target) && view === target && routeReady) return;
         if (!canOpen(target)) return;
         await present({ view: target }, { direction });
     }

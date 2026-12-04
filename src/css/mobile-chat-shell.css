@@ -824,13 +824,13 @@ body.tt-mobile-chat-shell .tt-segmented button[aria-checked="true"] {
 
 body.tt-mobile-chat-shell .tt-language-row {
     position: relative;
-    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 20px;
-    width: 100%; min-height: 52px; padding: 8px 20px; text-align: left;
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 16px;
+    width: 100%; min-height: 52px; padding: 8px 16px; text-align: left;
     color: var(--tt-text); background: transparent; cursor: pointer;
     border: 0; border-top: 1px solid var(--tt-line);
 }
 body.tt-mobile-chat-shell .tt-language-row:active { background: var(--tt-field); }
-body.tt-mobile-chat-shell .tt-language-row .tt-row-value { font-size: 14px; color: var(--tt-accent); }
+body.tt-mobile-chat-shell .tt-language-row .tt-row-value { font-size: 14px; color: var(--tt-accent); white-space: nowrap; text-align: right; }
 
 body.tt-mobile-chat-shell .tt-current-chat-row {
     display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 16px;
@@ -849,7 +849,7 @@ body.tt-mobile-chat-shell .tt-settings-group h2 {
     margin: 0; padding: 10px 16px 4px; color: var(--tt-accent);
     font-size: 13.5px; line-height: 18px; font-weight: 600;
 }
-body.tt-mobile-chat-shell .tt-settings-group > button {
+body.tt-mobile-chat-shell .tt-settings-group > button:not(.tt-language-row):not(.tt-current-chat-row) {
     position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) 16px; align-items: center; gap: 16px;
     width: 100%; min-height: 52px; padding: 8px 16px; text-align: left; border-radius: 0; background: transparent;
 }
