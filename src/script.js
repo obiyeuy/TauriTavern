@@ -9754,6 +9754,8 @@ function setMessageActionsExpanded(message, expanded) {
         });
     }
     actions.classList.toggle('visible', expanded);
+    message.classList.toggle('tt-actions-open', expanded);
+    chatElement[0].classList.toggle('tt-actions-open', Boolean(chatElement[0].querySelector('.extraMesButtons.visible')));
     trigger.setAttribute('aria-expanded', String(expanded));
     if (!expanded && actions.contains(document.activeElement)) trigger.focus({ preventScroll: true });
 }

@@ -30,15 +30,20 @@ export function installWindowBackdrop(context) {
 async function publishBackdrop() {
     const windowSnapshot = getWindowSnapshot();
     const style = getComputedStyle(document.getElementById('bg1'));
+    const bodyStyle = getComputedStyle(document.body);
+    const isMobileShell = document.body.classList.contains('tt-mobile-chat-shell');
+    const barColor = isMobileShell
+        ? bodyStyle.getPropertyValue('--tt-bar').trim() || bodyStyle.backgroundColor
+        : bodyStyle.backgroundColor;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const paint = canvas.getContext('2d');
     paint.fillStyle = 'white';
     paint.fillRect(0, 0, 1, 1);
-    paint.fillStyle = getComputedStyle(document.body).backgroundColor;
+    paint.fillStyle = barColor;
     paint.fillRect(0, 0, 1, 1);
     const color = Array.from(paint.getImageData(0, 0, 1, 1).data).slice(0, 3);
-    const visible = style.display !== 'none' && style.visibility === 'visible';
+    const visible = !isMobileShell && style.display !== 'none' && style.visibility === 'visible';
     let resourcePath = null;
     if (visible && style.backgroundImage !== 'none') {
         const match = /^url\(["']?(.*?)["']?\)$/.exec(style.backgroundImage);
