@@ -16,6 +16,7 @@ import { flushPendingSecretWrites } from './secrets.js';
 import { getPresetApplicationPromise, validateVertexAIServiceAccount } from './openai.js';
 import { isTopLevelDrawerOpen, setInlineDrawerOpen, setTopLevelDrawerOpen, subscribeDrawerState } from './drawers.js';
 import { installMobileChatShell } from './mobile-chat-shell.js';
+import { installMessageSheetDismiss } from './mobile-message-actions.js';
 import { mobileSettingsPages } from './mobile-settings-schema.js';
 import { translate } from './i18n.js';
 import { getOpenBogusFolders, selectCharacterGroup } from './tags.js';
@@ -252,6 +253,7 @@ export function installMobileChatShellRuntime() {
         }
         return shell.back();
     }, { layer: 'navigation' });
+    const removeSheetDismiss = installMessageSheetDismiss(document, closeMessageActions);
     const markRolesDirty = () => { rolesDirty = true; };
     const roleMutationEvents = [
         event_types.CHARACTER_EDITED,
@@ -275,6 +277,7 @@ export function installMobileChatShellRuntime() {
     const disposeShell = installedShell.dispose;
     installedShell.dispose = () => {
         removeBackHandler();
+        removeSheetDismiss();
         for (const unsubscribe of subscriptions) unsubscribe();
         document.removeEventListener('tt-chat-history-state-change', historyChanged);
         for (const event of roleMutationEvents) eventSource.removeListener(event, markRolesDirty);

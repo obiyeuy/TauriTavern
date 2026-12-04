@@ -3656,7 +3656,6 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     });
     messageElement.find('.mesIDDisplay').text(`#${messageId}`);
     const root = messageElement[0];
-    if (isMobileHost()) arrangeMobileMessageActions(root, translate);
     const author = root.querySelector('.name_text');
     const number = root.querySelector('.mesIDDisplay');
     setAriaRelation(root, 'labelledby', author, number);
@@ -9748,6 +9747,8 @@ function setMessageActionsExpanded(message, expanded) {
     const actions = message.querySelector('.extraMesButtons');
     const trigger = message.querySelector('.extraMesButtonsHint');
     if (expanded && isMobileHost()) {
+        // Grouping waits for the first open: long chats keep one light DOM per message.
+        arrangeMobileMessageActions(message, translate);
         refreshMobileMessageActionGroups(message);
         chatElement[0].querySelectorAll('.extraMesButtons.visible').forEach(other => {
             if (other !== actions) setMessageActionsExpanded(other.closest('.mes'), false);
@@ -9755,7 +9756,9 @@ function setMessageActionsExpanded(message, expanded) {
     }
     actions.classList.toggle('visible', expanded);
     message.classList.toggle('tt-actions-open', expanded);
-    chatElement[0].classList.toggle('tt-actions-open', Boolean(chatElement[0].querySelector('.extraMesButtons.visible')));
+    const anyOpen = Boolean(chatElement[0].querySelector('.extraMesButtons.visible'));
+    chatElement[0].classList.toggle('tt-actions-open', anyOpen);
+    document.body.classList.toggle('tt-message-sheet-open', anyOpen);
     trigger.setAttribute('aria-expanded', String(expanded));
     if (!expanded && actions.contains(document.activeElement)) trigger.focus({ preventScroll: true });
 }
@@ -10263,6 +10266,8 @@ export function selectRightMenuWithAnimation(selectedMenuId) {
         'rm_characters_block': 'flex',
     };
     $('#result_info').toggle(selectedMenuId === 'rm_ch_create_block');
+    // The mobile shell styles the panel by its visible menu without :has().
+    if (isMobileHost()) document.getElementById('right-nav-panel').dataset.ttMenu = String(selectedMenuId || '').replace('#', '');
     document.querySelectorAll('#right-nav-panel .right_menu').forEach((menu) => {
         $(menu).css('display', 'none');
 

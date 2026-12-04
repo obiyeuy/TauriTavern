@@ -496,6 +496,9 @@ export function installMobileChatShell({
         const canSearchPage = view === 'page' && Boolean(settingsPage?.searchable);
         syncAttribute(body, 'data-tt-page-search', String(canSearchPage && searchingPage));
         syncAttribute(body, 'data-tt-group-chat', String(Boolean(chat.group)));
+        // CHARACTER_PAGE_LOADED refreshes the shell, so the FAB can clear the pager without a body :has().
+        syncAttribute(body, 'data-tt-roles-paged', String(Boolean(
+            document.querySelector('#rm_print_characters_pagination .paginationjs-pages li:not(.disabled)'))));
         syncBooleanProperty(chatSurface, 'inert', view !== 'chat' || !actions.hidden);
 
         syncBooleanProperty(aiPanel, 'hidden', view !== 'ai');
@@ -515,9 +518,13 @@ export function installMobileChatShell({
         syncText(title, view === 'roles' ? getCharacterGroup() || t('Chats')
             : view === 'chat' ? chat.title || t('Choose a character')
                 : view === 'panel' || view === 'page' ? panelTitle : t(routeMeta ? routeMeta[1] : 'Chats'));
+        // A native panel opened at one of its sections is a subpage: its parent's
+        // description would mislabel it, so only the panel's own page shows one.
+        const panelMeta = view === 'panel' ? panels.find(panel => t(panel.title) === panelTitle
+            && (panel.id === currentPanel || panel.target === panelId)) : undefined;
         syncText(subtitle, view === 'chat' ? chat.status
             : view === 'history' ? chat.title
-                : view === 'panel' ? t(panels.find(panel => panel.id === currentPanel)?.description || '') : '');
+                : panelMeta ? t(panelMeta.description || '') : '');
 
         const searching = view === 'roles' && searchingRoles;
         syncBooleanProperty(backButton, 'hidden', isRoot && trail.length === 0 && !searching && !(view === 'roles' && getCharacterGroup()));
