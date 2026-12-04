@@ -734,7 +734,7 @@ body.tt-mobile-chat-shell #rm_print_characters_block .tags_inline .tag {
     color: var(--tt-accent); background: var(--tt-accent-soft);
 }
 body.tt-mobile-chat-shell #rm_print_characters_pagination {
-    flex-shrink: 0; order: 3; padding: 3px 10px;
+    flex-shrink: 0; order: 3; padding: 4px 12px;
     border-top: 1px solid var(--tt-line); background: var(--tt-surface);
 }
 body.tt-mobile-chat-shell .paginationjs { display: flex; align-items: center; width: 100%; color: var(--tt-muted); flex-wrap: nowrap; justify-content: space-between; gap: 6px; font-weight: 400; }
@@ -746,14 +746,15 @@ body.tt-mobile-chat-shell[data-tt-chat-view="roles"]:has(#rm_print_characters_pa
 }
 body.tt-mobile-chat-shell .paginationjs-pages ul { margin: 0; gap: 3px; }
 body.tt-mobile-chat-shell .paginationjs-pages :is(button, a) {
-    display: grid; place-items: center; min-width: 34px; min-height: 34px; margin: 0; padding: 0;
+    display: grid; place-items: center; min-width: 32px; min-height: 32px; margin: 0; padding: 0;
     color: var(--tt-accent); border: 0; background: var(--tt-field); border-radius: 8px;
     text-decoration: none; font-size: 13px; opacity: 1;
 }
 body.tt-mobile-chat-shell .paginationjs-pages li.disabled :is(button, a) { opacity: .45; }
 body.tt-mobile-chat-shell .paginationjs-size-changer select {
-    min-height: 34px; padding-inline: 8px; border: 0; background: var(--tt-field);
-    border-radius: 8px; font-family: inherit; font-size: 12px;
+    width: auto !important; min-width: 0; height: 32px; min-height: 32px; margin: 0; padding: 0 10px;
+    border: 0 !important; color: var(--tt-accent); background: var(--tt-field);
+    border-radius: 8px; font-family: inherit; font-size: 12px; font-weight: 500;
 }
 
 /* Hub panels (AI / Library / Settings): edge-to-edge flat Telegram section blocks. */
@@ -1082,21 +1083,51 @@ body.tt-mobile-chat-shell dialog.popup {
 body.tt-mobile-chat-shell dialog.popup::backdrop { background: #071b3370; backdrop-filter: none; }
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) {
     width: min(100%, 820px); max-width: 100%; height: 100dvh; max-height: 100dvh;
-    margin: auto; padding: 0; border: 0; border-radius: 0; background: var(--tt-bg);
+    margin: auto; padding: 0; border: 0; border-radius: 0 !important; background: var(--tt-bg);
 }
-body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-content { margin: 0; padding: 16px 0; min-height: 0; background: var(--tt-bg); }
+body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-content {
+    margin: 0; padding: 12px 0; min-height: 0; border-radius: 0 !important; background: var(--tt-bg);
+}
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-body { max-height: 100%; }
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-controls {
-    flex-shrink: 0; padding: 8px 16px; border-top: 1px solid var(--tt-line); background: var(--tt-surface);
+    flex-shrink: 0; gap: 10px; padding: 10px 16px calc(10px + var(--tt-viewport-bottom-inset, 0px));
+    border-top: 1px solid var(--tt-line); background: var(--tt-surface);
+}
+body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-button-ok {
+    min-height: 44px; border-radius: 10px; border: 0; background: var(--tt-primary); color: #fff; font-weight: 600;
+}
+body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-button-cancel {
+    min-height: 44px; border-radius: 10px; border: 1px solid var(--tt-line); background: var(--tt-field); color: var(--tt-text); font-weight: 500;
 }
 body.tt-mobile-chat-shell .tt-settings-root { width: 100%; font-size: var(--tt-font-body); }
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-header { padding: 4px 20px 12px; }
 body.tt-mobile-chat-shell .tt-settings-root .tt-settings-section {
     padding: 16px 20px; border: 0; border-radius: 0; background: var(--tt-surface);
 }
 body.tt-mobile-chat-shell .tt-settings-root .tt-settings-section-note { font-size: var(--tt-font-small); line-height: 1.5; }
-body.tt-mobile-chat-shell .tt-settings-root .tt-settings-icon-button { flex: 0 0 48px; width: 48px; height: 48px; }
-body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch { min-width: 48px; min-height: 48px; justify-content: center; }
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-icon-button { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 10px; }
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-select {
+    min-height: 42px; height: 42px; padding: 0 34px 0 12px; border: 1px solid var(--tt-line); border-radius: 10px;
+    background-color: var(--tt-field); color: var(--tt-text); font-size: 15px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d97a5' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; background-size: 16px;
+}
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch { min-width: 44px; min-height: 44px; justify-content: center; }
 body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch input { min-height: 0; }
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch span {
+    width: 38px; height: 18px; border: 0; border-radius: 999px;
+    background: color-mix(in srgb, var(--tt-muted) 42%, transparent);
+}
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch span::after {
+    top: -2px; left: -2px; width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px #0004;
+}
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch input:checked + span {
+    background: color-mix(in srgb, var(--tt-primary) 55%, transparent);
+}
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-switch input:checked + span::after {
+    transform: translateX(20px); background: var(--tt-primary);
+}
 
 /* Wide screens (tablets / foldable landscape): keep clean centered reading width. */
 @media (min-width: 960px) {
@@ -1226,7 +1257,7 @@ body.tt-mobile-chat-shell .tt-sp-row[aria-checked="true"] .tt-sp-switch::after {
 body.tt-mobile-chat-shell .tt-sp-slider { flex-wrap: wrap; row-gap: 2px; cursor: default; padding-bottom: 4px; }
 body.tt-mobile-chat-shell .tt-sp-slider input[type="range"] {
     --tt-fill: 50%;
-    flex: 1 0 100%; width: 100%; height: 48px; min-height: 48px; margin: 0; padding: 0;
+    flex: 1 0 100%; width: 100%; height: 38px; min-height: 38px; margin: 0; padding: 0;
     border: 0 !important; border-radius: 0; box-shadow: none !important; outline: none;
     background: transparent !important; -webkit-appearance: none; appearance: none; cursor: pointer;
 }
@@ -1263,7 +1294,7 @@ body.tt-mobile-chat-shell .tt-sp-footer {
     margin: -4px 0 16px; padding: 0 20px; color: var(--tt-muted); font-size: 13px; line-height: 18px;
 }
 body.tt-mobile-chat-shell .tt-sp-text .tt-sp-value {
-    max-width: 55%; color: var(--tt-muted); white-space: normal; overflow-wrap: anywhere; text-align: right;
+    max-width: 64%; color: var(--tt-muted); white-space: normal; overflow-wrap: anywhere; text-align: right;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 body.tt-mobile-chat-shell .tt-sp-stacked {
@@ -1281,11 +1312,15 @@ body.tt-mobile-chat-shell .tt-sp-row-help {
 body.tt-mobile-chat-shell .tt-sp-value.tt-sp-empty { color: var(--tt-muted); opacity: 1; }
 body.tt-mobile-chat-shell .tt-sp-action .tt-sp-label { color: var(--tt-accent); font-weight: 500; }
 body.tt-mobile-chat-shell .tt-sp-status { cursor: default; }
-body.tt-mobile-chat-shell .tt-sp-status .tt-sp-value { max-width: 60%; color: var(--tt-muted); white-space: normal; overflow-wrap: anywhere; text-align: right; }
+body.tt-mobile-chat-shell .tt-sp-status .tt-sp-value { max-width: 64%; color: var(--tt-muted); white-space: normal; overflow-wrap: anywhere; text-align: right; }
 body.tt-mobile-chat-shell .tt-sp-status.tt-sp-stacked .tt-sp-value { max-width: 100%; text-align: left; }
 body.tt-mobile-chat-shell .tt-sp-note { margin: -4px 0 14px; padding: 0 20px; color: var(--tt-muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 body.tt-mobile-chat-shell .tt-sp-note[hidden] { display: none; }
-body.tt-mobile-chat-shell .tt-sp-filter,
+body.tt-mobile-chat-shell .tt-sp-filter {
+    display: block; width: calc(100% - 32px); min-width: 0; max-width: calc(100% - 32px); margin: 4px 16px 8px; padding: 8px 14px; min-height: 40px;
+    color: var(--tt-text); background: var(--tt-field); border: 1px solid var(--tt-line);
+    border-radius: 20px; box-shadow: none; outline: none; font: inherit; font-size: var(--tt-font-body); line-height: 1.4;
+}
 body.tt-mobile-chat-shell .tt-sp-field {
     display: block; width: calc(100% - 48px); min-width: 0; max-width: calc(100% - 48px); margin: 4px 24px 12px; padding: 10px 12px; min-height: 44px;
     color: var(--tt-text); background: var(--tt-field); border: 1px solid var(--tt-line);
@@ -1424,7 +1459,7 @@ body.tt-mobile-chat-shell .tt-sp-wp-grid {
 }
 body.tt-mobile-chat-shell .tt-sp-wp-tile {
     position: relative; aspect-ratio: 3 / 4; margin: 0; padding: 0; border: 0; border-radius: 0;
-    background: var(--tt-field) center/cover no-repeat; cursor: pointer; overflow: hidden;
+    background: var(--tt-field) center/cover no-repeat; box-shadow: inset 0 0 0 1px var(--tt-line); cursor: pointer; overflow: hidden;
 }
 body.tt-mobile-chat-shell .tt-sp-wp-tile[aria-pressed="true"]::after {
     content: ""; position: absolute; inset: 0;

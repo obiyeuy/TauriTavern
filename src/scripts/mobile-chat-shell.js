@@ -171,14 +171,14 @@ export function installMobileChatShell({
     selectSheet.innerHTML = `<button type="button" class="tt-sp-sheet-scrim" tabindex="-1"></button>
         <div class="tt-sp-dialog" role="dialog" aria-modal="true" aria-labelledby="tt-global-select-title" tabindex="-1">
             <div class="tt-sp-grabber" aria-hidden="true"></div>
-            <div class="tt-sp-sheet-head"><h2 id="tt-global-select-title"></h2></div>
+            <h3 id="tt-global-select-title"></h3>
             <div class="tt-sp-sheet-body"></div>
-            <div class="tt-sp-sheet-actions"><button type="button"></button></div>
+            <div class="tt-sp-actions"><button type="button"></button></div>
         </div>`;
     const selectSheetTitle = selectSheet.querySelector('#tt-global-select-title');
     const selectSheetBody = selectSheet.querySelector('.tt-sp-sheet-body');
     const selectSheetDialog = selectSheet.querySelector('.tt-sp-dialog');
-    const selectSheetCancel = selectSheet.querySelector('.tt-sp-sheet-actions button');
+    const selectSheetCancel = selectSheet.querySelector('.tt-sp-actions button');
     selectSheet.querySelector('.tt-sp-sheet-scrim').setAttribute('aria-label', t('Close'));
     selectSheetCancel.textContent = t('Cancel');
     let selectSheetOrigin = null;
@@ -241,14 +241,12 @@ export function installMobileChatShell({
             list.append(optionBtn);
         }
 
-        let searchField = null;
         if (options.length > 8) {
-            const searchWrap = document.createElement('label');
-            searchWrap.className = 'tt-sp-search';
-            searchField = document.createElement('input');
+            const searchField = document.createElement('input');
             searchField.type = 'search';
+            searchField.className = 'tt-sp-filter';
             searchField.placeholder = t('Filter options');
-            searchWrap.append(searchField);
+            searchField.setAttribute('aria-label', t('Filter options'));
             const empty = document.createElement('p');
             empty.className = 'tt-sp-options-empty';
             empty.textContent = t('No matching options.');
@@ -263,7 +261,7 @@ export function installMobileChatShell({
                 }
                 empty.hidden = visibleCount > 0;
             });
-            selectSheetBody.append(searchWrap, list, empty);
+            selectSheetBody.append(searchField, list, empty);
         } else {
             selectSheetBody.append(list);
         }
@@ -271,7 +269,7 @@ export function installMobileChatShell({
         selectSheetOrigin = origin || select;
         selectSheet.hidden = false;
         const checked = list.querySelector('[aria-checked="true"]');
-        (searchField || checked || selectSheetDialog).focus?.({ preventScroll: true });
+        (checked || selectSheetDialog).focus?.({ preventScroll: true });
     }
 
     const languageRow = document.createElement('button');
