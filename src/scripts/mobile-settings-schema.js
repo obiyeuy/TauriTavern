@@ -572,7 +572,7 @@ export const mobileSettingsNavigation = [
     { id: 'user-settings-block', title: 'Appearance and chat', description: 'Theme, appearance and chat preferences.', icon: 'settings', group: 'Appearance and app', tab: 'more' },
     { id: 'Backgrounds', title: 'Backgrounds', description: 'Choose a chat wallpaper.', icon: 'image', group: 'Appearance and app', tab: 'more' },
     { id: 'app-settings', title: 'TauriTavern Settings', description: 'App performance, data migration and backups.', icon: 'phone', group: 'Tools and data', tab: 'more' },
-    { id: 'app-version', target: 'native:rm_extensions_block', anchor: 'tauritavern_version_container', title: 'Version and updates', description: 'App version, update channel and diagnostic reports.', icon: 'phone', group: 'Tools and data', tab: 'more' },
+    { id: 'app-version', target: 'native:rm_extensions_block', anchor: 'tauritavern_version_container', title: 'Version and updates', description: 'App version, update channel and diagnostic reports.', icon: 'info', group: 'Tools and data', tab: 'more' },
 ];
 
 const preferencePages = [
