@@ -253,6 +253,7 @@ const presetButton = (document, kind, manager, label) => {
 function shownRows(document, rows, panelId = 'AdvancedFormatting') {
     const panel = document.getElementById(panelId);
     return rows.filter(Boolean).filter(row => {
+        if (row.profileHeader || row.wallpaperGallery || row.loreEntry || row.page) return true;
         const element = row.element || row.pick || (typeof row.status === 'object' ? row.status : null)
             || document.getElementById(typeof row.action === 'string' ? row.action : row.id);
         return element && (element.type === 'file' || shownWithin(element, panel));
@@ -426,9 +427,18 @@ export const personaPage = {
  */
 export function worldInfoSections(document) {
     const rows = list => shownRows(document, list, 'WorldInfo');
+    const entries = [...document.querySelectorAll('#world_popup_entries_list .world_entry')]
+        .map(loreEntry => ({ loreEntry }));
     return [
         { title: 'Active World Info', rows: rows([{ id: 'world_info', label: 'Active lorebooks' }]),
             note: 'Active lorebooks apply to every chat.' },
+        { title: 'Edit Lorebook', rows: rows([
+            { id: 'world_editor_select', label: 'Lorebook' },
+            { action: 'world_popup_new', label: 'New Entry' },
+            { action: 'world_create_button', label: 'Create New World Info' },
+            { action: 'world_import_button', label: 'Import World Info' },
+        ]) },
+        entries.length && { title: 'Entries', rows: entries },
         { title: 'Activation Settings', collapsed: true, rows: rows([
             { id: 'world_info_depth', label: 'Scan Depth' },
             { id: 'world_info_budget', label: 'Context %' },
@@ -444,24 +454,83 @@ export function worldInfoSections(document) {
             { id: 'world_info_use_group_scoring' },
             { id: 'world_info_overflow_alert' },
         ]), note: 'These limits control when lorebook entries enter the prompt. Keep the defaults unless your lorebook gives specific instructions.' },
-        { title: 'Edit Lorebook', rows: rows([
-            { id: 'world_editor_select', label: 'Lorebook' },
-            { action: 'world_create_button', label: 'Create New World Info' },
-            { action: 'world_import_button', label: 'Import World Info' },
+        { title: 'Manage Lorebook', collapsed: true, rows: rows([
             { action: 'world_popup_export', label: 'Export World Info' },
             { action: 'world_popup_name_button', label: 'Rename World Info' },
             { action: 'world_duplicate', label: 'Duplicate World Info' },
             { action: 'world_popup_delete', label: 'Delete World Info' },
         ]) },
-    ];
+    ].filter(Boolean);
 }
 
 export const worldInfoPage = {
     intro: 'Active lorebooks apply to every chat. Character-specific lorebooks belong to the character card. Use the entry editor to write or change individual entries.',
     sections: worldInfoSections,
-    footer: 'Open the original editor to edit entries.',
-    linkLabel: 'Edit entries',
-    nativeFirst: true,
+    footer: 'Advanced entry sorting, inclusion groups and bulk tools.',
+    linkLabel: 'Advanced lorebook editor',
+};
+
+export function backgroundSections(document) {
+    const rows = list => shownRows(document, list, 'Backgrounds');
+    const hasGallery = Boolean(document.querySelector('#bg_menu_content .bg_example, #bg_custom_content .bg_example'));
+    return [
+        hasGallery && { flush: true, rows: [{ wallpaperGallery: true }] },
+        { title: 'Chat background', rows: rows([
+            { id: 'background_fitting', label: 'Background Fitting' },
+            { action: 'auto_background', label: 'Auto-select background' },
+            { action: 'add_bg_button', label: 'Upload a background' },
+        ]) },
+    ].filter(Boolean);
+}
+
+export const backgroundPage = {
+    searchable: false,
+    sections: backgroundSections,
+    footer: 'Rename, lock or organize backgrounds into folders.',
+    linkLabel: 'Manage background folders',
+};
+
+export function characterProfileSections(document) {
+    const rows = list => shownRows(document, list, 'right-nav-panel');
+    const nameInput = document.getElementById('character_name_pole');
+    const avatarPreview = document.getElementById('avatar_load_preview');
+    return [
+        nameInput && {
+            flush: true,
+            rows: [{
+                profileHeader: true,
+                name: () => nameInput.value,
+                subtitle: () => document.getElementById('character_version_pole')?.value || '',
+                image: () => {
+                    const src = avatarPreview?.getAttribute('src') || '';
+                    return src && !src.endsWith('ai4.png') ? src : '';
+                },
+            }],
+        },
+        { title: 'Character definition', rows: rows([
+            { id: 'character_name_pole', label: 'Name' },
+            { id: 'description_textarea', label: 'Description' },
+            { id: 'personality_textarea', label: 'Personality' },
+            { id: 'scenario_pole', label: 'Scenario' },
+            { id: 'firstmessage_textarea', label: 'First message' },
+            { id: 'mes_example_textarea', label: 'Example dialogue' },
+        ]) },
+        { title: 'Prompts and notes', collapsed: true, rows: rows([
+            { id: 'creator_notes_textarea', label: 'Creator notes' },
+            { id: 'depth_prompt_prompt', label: 'Character note' },
+        ]) },
+        { title: 'Save', rows: rows([
+            { action: 'create_button', label: 'Save character' },
+        ]) },
+    ].filter(Boolean);
+}
+
+export const characterProfilePage = {
+    nativePanel: 'right-nav-panel',
+    searchable: false,
+    sections: characterProfileSections,
+    footer: 'Avatar cropping, alternate greetings, lorebook binding and card export.',
+    linkLabel: 'More character tools',
 };
 
 /**
@@ -493,17 +562,17 @@ export const extensionPage = {
 
 /** A single directory owns labels, grouping and destinations for phone settings. */
 export const mobileSettingsNavigation = [
-    { id: 'rm_api_block', title: 'API Connections', description: 'Choose your connection and model.', icon: 'connection', group: 'Connection and replies' },
-    { id: 'left-nav-panel', title: 'AI Response Configuration', description: 'Presets and generation parameters.', icon: 'sliders', group: 'Connection and replies' },
-    { id: 'AdvancedFormatting', title: 'Advanced Formatting', description: 'Context and prompt formatting.', icon: 'format', group: 'Connection and replies' },
-    { id: 'WorldInfo', title: 'World Info', description: 'Manage lorebooks and character knowledge.', icon: 'book', group: 'Stories and characters' },
-    { id: 'PersonaManagement', title: 'Persona Management', description: 'Choose who you are in the chat.', icon: 'user', group: 'Stories and characters' },
-    { id: 'right-nav-panel', title: 'Character Management', description: 'Import, export and edit character cards.', icon: 'users', group: 'Stories and characters' },
-    { id: 'user-settings-block', title: 'Appearance and chat', description: 'Theme, appearance and chat preferences.', icon: 'settings', group: 'Appearance and app' },
-    { id: 'Backgrounds', title: 'Backgrounds', description: 'Choose a chat wallpaper.', icon: 'image', group: 'Appearance and app' },
-    { id: 'rm_extensions_block', title: 'Extensions', description: 'Regex, assistants and installed extensions.', icon: 'puzzle', group: 'Tools and data' },
-    { id: 'app-settings', title: 'TauriTavern Settings', description: 'App performance, data migration and backups.', icon: 'phone', group: 'Tools and data' },
-    { id: 'app-version', target: 'native:rm_extensions_block', anchor: 'tauritavern_version_container', title: 'Version and updates', description: 'App version, update channel and diagnostic reports.', icon: 'phone', group: 'Tools and data' },
+    { id: 'rm_api_block', title: 'API Connections', description: 'Choose your connection and model.', icon: 'connection', group: 'Connection and replies', tab: 'ai' },
+    { id: 'left-nav-panel', title: 'AI Response Configuration', description: 'Presets and generation parameters.', icon: 'sliders', group: 'Connection and replies', tab: 'ai' },
+    { id: 'AdvancedFormatting', title: 'Advanced Formatting', description: 'Context and prompt formatting.', icon: 'format', group: 'Connection and replies', tab: 'ai' },
+    { id: 'WorldInfo', title: 'World Info', description: 'Manage lorebooks and character knowledge.', icon: 'book', group: 'Stories and characters', tab: 'library' },
+    { id: 'PersonaManagement', title: 'Persona Management', description: 'Choose who you are in the chat.', icon: 'user', group: 'Stories and characters', tab: 'library' },
+    { id: 'right-nav-panel', title: 'Character Management', description: 'Import, export and edit character cards.', icon: 'users', group: 'Stories and characters', tab: 'library' },
+    { id: 'rm_extensions_block', title: 'Extensions', description: 'Regex, assistants and installed extensions.', icon: 'puzzle', group: 'Extensions', tab: 'library' },
+    { id: 'user-settings-block', title: 'Appearance and chat', description: 'Theme, appearance and chat preferences.', icon: 'settings', group: 'Appearance and app', tab: 'more' },
+    { id: 'Backgrounds', title: 'Backgrounds', description: 'Choose a chat wallpaper.', icon: 'image', group: 'Appearance and app', tab: 'more' },
+    { id: 'app-settings', title: 'TauriTavern Settings', description: 'App performance, data migration and backups.', icon: 'phone', group: 'Tools and data', tab: 'more' },
+    { id: 'app-version', target: 'native:rm_extensions_block', anchor: 'tauritavern_version_container', title: 'Version and updates', description: 'App version, update channel and diagnostic reports.', icon: 'phone', group: 'Tools and data', tab: 'more' },
 ];
 
 const preferencePages = [
@@ -525,12 +594,15 @@ export const userSettingsPage = {
 /** Native panels that have a Telegram-style page on phones. */
 export const mobileSettingsPages = {
     rm_extensions_block: extensionPage,
+    Backgrounds: backgroundPage,
     WorldInfo: worldInfoPage,
     PersonaManagement: personaPage,
     AdvancedFormatting: formattingPage,
     'user-settings-block': userSettingsPage,
     rm_api_block: connectionPage,
     'left-nav-panel': generationPage,
+    'character-card': characterProfilePage,
+    'character-create': characterProfilePage,
     ...Object.fromEntries(preferencePages.map(page => [page.id, {
         title: page.title,
         nativePanel: 'user-settings-block',

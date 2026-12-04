@@ -41,7 +41,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     empty.setAttribute('role', 'status');
     empty.textContent = t('No matching settings');
     empty.hidden = true;
-    page.append(search);
+    if (schema.searchable !== false) page.append(search);
     page.append(groups);
     page.append(empty);
     let rows = [];
@@ -71,9 +71,14 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         .split(/\s+/).map(id => id && document.getElementById(id)?.textContent).filter(Boolean).join(' '));
     const controlOf = row => row.element || document.getElementById(row.id || row.action);
     function searchText(row, sectionTitle) {
+        if (row.loreEntry) {
+            const comment = clean(row.loreEntry.querySelector('textarea[name="comment"], input[name="comment"]')?.value);
+            const keyText = clean(row.loreEntry.querySelector('textarea[name="key"]')?.value);
+            return `${t(sectionTitle || '')} ${comment} ${keyText}`.toLocaleLowerCase();
+        }
         const element = controlOf(row);
         const label = row.label ? t(row.label) : element ? nativeLabel(element) : row.title?.(row.pick) || '';
-        return `${t(sectionTitle)} ${label} ${row.help ? t(row.help) : ''}`.toLocaleLowerCase();
+        return `${t(sectionTitle || '')} ${label} ${row.help ? t(row.help) : ''}`.toLocaleLowerCase();
     }
 
     // Native code often reacts asynchronously (themes, presets, connecting).
@@ -87,7 +92,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     const sheet = document.createElement('div');
     sheet.className = 'tt-sp-sheet';
     sheet.hidden = true;
-    sheet.innerHTML = '<button type="button" class="tt-sp-sheet-scrim" tabindex="-1"></button><div class="tt-sp-dialog" role="dialog" aria-modal="true" aria-labelledby="tt-sp-edit-title" tabindex="-1"><h3 id="tt-sp-edit-title"></h3><div class="tt-sp-sheet-body"></div><div class="tt-sp-actions" hidden></div></div>';
+    sheet.innerHTML = '<button type="button" class="tt-sp-sheet-scrim" tabindex="-1"></button><div class="tt-sp-dialog" role="dialog" aria-modal="true" aria-labelledby="tt-sp-edit-title" tabindex="-1"><div class="tt-sp-grabber" aria-hidden="true"></div><h3 id="tt-sp-edit-title"></h3><div class="tt-sp-sheet-body"></div><div class="tt-sp-actions" hidden></div></div>';
     const dialog = sheet.querySelector('.tt-sp-dialog');
     const sheetTitle = sheet.querySelector('h3');
     const sheetBody = sheet.querySelector('.tt-sp-sheet-body');
@@ -421,12 +426,16 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
             node.append(help);
         }
         const masked = row.sensitive || isSensitive(element);
+        const isLongField = element.tagName === 'TEXTAREA' || element.type === 'url'
+            || /(url|address|endpoint|model|description|personality|scenario|firstmessage|mes_example|prompt|note)/i.test(element.id || '');
         node.addEventListener('click', () => openEdit(label, element, node, row));
         return { node, sync() {
             const value = element.value;
             const stored = element.dataset.secretSaved === 'true';
-            syncText(valueNode, masked ? t(value ? 'Entered' : stored ? 'Saved' : 'Not set')
-                : value && !value.trim() ? JSON.stringify(value) : value || t('Not set'));
+            const display = masked ? t(value ? 'Entered' : stored ? 'Saved' : 'Not set')
+                : value && !value.trim() ? JSON.stringify(value) : value || t('Not set');
+            syncText(valueNode, display);
+            node.classList.toggle('tt-sp-stacked', !masked && (isLongField || String(display).length > 26));
             valueNode.classList.toggle('tt-sp-empty', !value && !stored);
             syncBooleanProperty(node, 'disabled', element.disabled || element.readOnly);
         } };
@@ -493,7 +502,9 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         node.innerHTML = '<span class="tt-sp-label"></span><span class="tt-sp-value"></span>';
         node.firstElementChild.textContent = t(row.label || 'Status');
         return { node, sync() {
-            syncText(node.lastElementChild, clean(element.textContent));
+            const text = clean(element.textContent);
+            syncText(node.lastElementChild, text);
+            node.classList.toggle('tt-sp-stacked', text.length > 26 || /https?:\/\//i.test(text));
             syncAttribute(node, 'data-tt-online', String(Boolean(row.online?.())));
         } };
     }
@@ -525,7 +536,229 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         } };
     }
 
+    function profileHeaderRow(row) {
+        const node = document.createElement('div');
+        node.className = 'tt-sp-profile-header';
+        node.innerHTML = '<div class="tt-sp-profile-avatar" aria-hidden="true"></div><div class="tt-sp-profile-meta"><strong></strong><small></small></div>';
+        const avatar = node.querySelector('.tt-sp-profile-avatar');
+        const nameEl = node.querySelector('strong');
+        const subEl = node.querySelector('small');
+        return {
+            node,
+            sync() {
+                const name = clean(row.name?.(document)) || t('Character');
+                const sub = clean(row.subtitle?.(document));
+                const img = row.image?.(document);
+                syncText(nameEl, name);
+                syncText(subEl, sub);
+                syncBooleanProperty(subEl, 'hidden', !sub);
+                avatar.style.backgroundImage = img ? `url(${JSON.stringify(img)})` : '';
+                syncText(avatar, img ? '' : [...name][0] || 'C');
+            },
+        };
+    }
+
+    function wallpaperGalleryRow() {
+        const node = document.createElement('div');
+        node.className = 'tt-sp-wallpaper-gallery';
+        node.innerHTML = '<div class="tt-sp-wp-preview"><div class="tt-sp-wp-bg"></div><div class="tt-sp-wp-bubbles"><div class="tt-sp-wp-bubble in"><span></span><small>21:40</small></div><div class="tt-sp-wp-bubble out"><span></span><small>21:41</small></div></div></div><div class="tt-sp-wp-grid"></div>';
+        node.querySelector('.tt-sp-wp-bubble.in span').textContent = t('Preview how your chat wallpaper looks.');
+        node.querySelector('.tt-sp-wp-bubble.out span').textContent = t('Looks clean and readable.');
+        const previewBg = node.querySelector('.tt-sp-wp-bg');
+        const grid = node.querySelector('.tt-sp-wp-grid');
+        let renderedKey = '';
+        return {
+            node,
+            sync() {
+                const bg1 = document.getElementById('bg1');
+                previewBg.style.backgroundImage = bg1?.style?.backgroundImage || '';
+                const items = [...document.querySelectorAll('#bg_menu_content .bg_example, #bg_custom_content .bg_example')];
+                const nextKey = items.map(el => `${el.getAttribute('bgfile') || el.title}:${el.classList.contains('selected-background')}`).join('|');
+                if (nextKey === renderedKey) return;
+                renderedKey = nextKey;
+                grid.replaceChildren();
+                for (const item of items) {
+                    const thumb = item.querySelector('.thumbnail-clipper, .bg_example_img');
+                    const rawStyleBg = thumb?.style?.backgroundImage || item.style?.backgroundImage || '';
+                    const isPlaceholder = !rawStyleBg || rawStyleBg.includes('data:image/png;base64,iVBOR');
+                    const bgfile = item.getAttribute('bgfile') || '';
+                    const isCustom = item.getAttribute('custom') === 'true';
+                    let bgImage = isPlaceholder ? '' : rawStyleBg;
+                    if (!bgImage && bgfile) {
+                        const url = isCustom
+                            ? encodeURI(bgfile)
+                            : `/thumbnail?type=bg&file=${encodeURIComponent(bgfile)}&static=true`;
+                        bgImage = `url("${url}")`;
+                    }
+                    const label = clean(item.querySelector('.BGSampleTitle')?.textContent || bgfile || item.title);
+                    const tile = document.createElement('button');
+                    tile.type = 'button';
+                    tile.className = 'tt-sp-wp-tile';
+                    tile.setAttribute('aria-label', label || t('Backgrounds'));
+                    tile.setAttribute('aria-pressed', String(item.classList.contains('selected-background')));
+                    if (thumb?.style?.backgroundColor) tile.style.backgroundColor = thumb.style.backgroundColor;
+                    tile.style.backgroundImage = bgImage;
+                    if (label) {
+                        const caption = document.createElement('span');
+                        caption.textContent = label.replace(/\.[a-z0-9]+$/i, '');
+                        tile.append(caption);
+                    }
+                    tile.addEventListener('click', () => {
+                        item.click();
+                        renderedKey = '';
+                        settle([100, 500]);
+                    });
+                    grid.append(tile);
+                }
+            },
+        };
+    }
+
+    function openLoreEntrySheet(entry, origin) {
+        sheetBody.replaceChildren();
+        const commentCtrl = entry.querySelector('textarea[name="comment"], input[name="comment"]');
+        const keyTextCtrl = entry.querySelector('textarea[name="key"]');
+        const keySelectCtrl = entry.querySelector('select[name="key"]');
+        const stateCtrl = entry.querySelector('select[name="entryStateSelector"]');
+        const posCtrl = entry.querySelector('select[name="position"]');
+        const contentCtrl = entry.querySelector('textarea[name="content"]');
+
+        const readKeys = () => {
+            if (keySelectCtrl && keySelectCtrl.options.length) {
+                const selected = [...keySelectCtrl.selectedOptions].map(o => o.value).filter(Boolean);
+                if (selected.length) return selected.join(', ');
+            }
+            return keyTextCtrl?.value || '';
+        };
+
+        const makeField = (labelText, tag, initialValue, rowsCount = 1) => {
+            const wrap = document.createElement('label');
+            wrap.className = 'tt-sp-form-item';
+            const span = document.createElement('span');
+            span.textContent = t(labelText);
+            const input = document.createElement(tag);
+            input.className = 'tt-sp-field';
+            if (tag === 'textarea') input.rows = rowsCount;
+            input.value = initialValue || '';
+            wrap.append(span, input);
+            sheetBody.append(wrap);
+            return input;
+        };
+
+        const makeSelect = (labelText, nativeSelect) => {
+            if (!nativeSelect) return null;
+            const wrap = document.createElement('label');
+            wrap.className = 'tt-sp-form-item';
+            const span = document.createElement('span');
+            span.textContent = t(labelText);
+            const sel = document.createElement('select');
+            sel.className = 'tt-sp-field';
+            for (const opt of nativeSelect.options) {
+                const clone = document.createElement('option');
+                clone.value = opt.value;
+                clone.textContent = clean(opt.title || opt.textContent);
+                clone.selected = opt.selected;
+                sel.append(clone);
+            }
+            wrap.append(span, sel);
+            sheetBody.append(wrap);
+            return sel;
+        };
+
+        const titleInput = commentCtrl ? makeField('Entry Title', 'input', commentCtrl.value) : null;
+        const keysInput = (keyTextCtrl || keySelectCtrl) ? makeField('Primary Keywords', 'input', readKeys()) : null;
+        const stateInput = makeSelect('Strategy', stateCtrl);
+        const posInput = makeSelect('Position', posCtrl);
+        const contentInput = contentCtrl ? makeField('Content', 'textarea', contentCtrl.value, 7) : null;
+
+        const submit = async () => {
+            if (saving) return;
+            if (titleInput && commentCtrl && commentCtrl.value !== titleInput.value) {
+                commentCtrl.value = titleInput.value;
+                fire(commentCtrl, ['input', 'change']);
+            }
+            if (keysInput) {
+                const nextKeys = keysInput.value.split(',').map(s => s.trim()).filter(Boolean);
+                if (keyTextCtrl && keyTextCtrl.value !== keysInput.value) {
+                    keyTextCtrl.value = keysInput.value;
+                    fire(keyTextCtrl, ['input', 'change']);
+                }
+                if (keySelectCtrl) {
+                    keySelectCtrl.replaceChildren(...nextKeys.map(k => {
+                        const opt = document.createElement('option');
+                        opt.value = k;
+                        opt.textContent = k;
+                        opt.selected = true;
+                        return opt;
+                    }));
+                    fire(keySelectCtrl, ['input', 'change']);
+                }
+            }
+            if (stateInput && stateCtrl && stateCtrl.value !== stateInput.value) {
+                stateCtrl.value = stateInput.value;
+                fire(stateCtrl, ['input', 'change']);
+            }
+            if (posInput && posCtrl && posCtrl.selectedIndex !== posInput.selectedIndex) {
+                posCtrl.selectedIndex = posInput.selectedIndex;
+                fire(posCtrl, ['input', 'change']);
+            }
+            if (contentInput && contentCtrl && contentCtrl.value !== contentInput.value) {
+                contentCtrl.value = contentInput.value;
+                fire(contentCtrl, ['input', 'change']);
+            }
+            if (save && !await saveEditing(contentCtrl || commentCtrl || entry)) return;
+            if (disposed) return;
+            closeSheet();
+            settle([200, 800]);
+        };
+
+        presentSheet(clean(commentCtrl?.value) || t('Edit Entry'), origin, [['Cancel', () => closeSheet()], ['Save', () => void submit()]]);
+        (titleInput || contentInput)?.focus();
+    }
+
+    function loreEntryRow(row) {
+        const entry = row.loreEntry;
+        const node = document.createElement('div');
+        node.className = 'tt-sp-row tt-sp-lore-row';
+        node.innerHTML = '<button type="button" class="tt-sp-lore-main"><span class="tt-sp-label"></span><small></small></button><button type="button" class="tt-sp-lore-toggle" role="switch"><span class="tt-sp-switch" aria-hidden="true"></span></button>';
+        const mainBtn = node.querySelector('.tt-sp-lore-main');
+        const label = mainBtn.querySelector('.tt-sp-label');
+        const sub = mainBtn.querySelector('small');
+        const toggleBtn = node.querySelector('.tt-sp-lore-toggle');
+        const kill = entry.querySelector('.killSwitch');
+
+        mainBtn.addEventListener('click', () => openLoreEntrySheet(entry, mainBtn));
+        toggleBtn.addEventListener('click', () => {
+            kill?.click();
+            settle([150, 600]);
+        });
+
+        return {
+            node,
+            sync() {
+                const comment = clean(entry.querySelector('textarea[name="comment"], input[name="comment"]')?.value);
+                const keySelect = entry.querySelector('select[name="key"]');
+                const keyText = clean(entry.querySelector('textarea[name="key"]')?.value);
+                const keys = keySelect?.selectedOptions?.length
+                    ? [...keySelect.selectedOptions].map(o => clean(o.textContent || o.value)).filter(Boolean).join(', ')
+                    : keyText;
+                const snippet = clean(entry.querySelector('textarea[name="content"]')?.value).slice(0, 60);
+                const title = comment || keys || t('Untitled Entry');
+                const subtitle = comment && keys ? keys : snippet;
+                syncText(label, title);
+                syncText(sub, subtitle);
+                syncBooleanProperty(sub, 'hidden', !subtitle);
+                const enabled = kill ? !kill.classList.contains('fa-toggle-off') : true;
+                syncAttribute(toggleBtn, 'aria-checked', String(enabled));
+                toggleBtn.setAttribute('aria-label', `${t('Enable')}: ${title}`);
+            },
+        };
+    }
+
     function rowFor(row) {
+        if (row.profileHeader) return profileHeaderRow(row);
+        if (row.wallpaperGallery) return wallpaperGalleryRow();
+        if (row.loreEntry) return loreEntryRow(row);
         if (row.page) {
             if (!openPage) return null;
             const node = rowButton('tt-sp-link tt-sp-destination');
@@ -570,9 +803,11 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     function keyOf(definitions) {
         return definitions.map(section => `${section.title}:${section.rows.map(row => {
             if (row.page) return `${row.page}:${row.anchor || ''}:${row.label}`;
+            if (row.profileHeader) return 'profile-header';
+            if (row.wallpaperGallery) return 'wallpaper-gallery';
             // Fixed controls already have stable IDs; list rows and dynamically
             // supplied controls must rebuild when their native node is replaced.
-            const node = row.element || row.pick || (typeof row.status === 'object' ? row.status : null);
+            const node = row.element || row.pick || row.loreEntry || (typeof row.status === 'object' ? row.status : null);
             if (!node) return row.id || row.action || row.status || '';
             if (!nodeKeys.has(node)) nodeKeys.set(node, ++nextNodeKey);
             return nodeKeys.get(node);
@@ -610,6 +845,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
             const matches = section.definitions.map(row => !query || searchText(row, section.title).includes(query));
             const visible = matches.some(Boolean);
             section.node.hidden = !visible;
+            if (section.noteNode) section.noteNode.hidden = !visible;
             found ||= visible;
             if (query && visible || section.node.tagName !== 'DETAILS' || section.node.open) fillSection(section);
             if (section.built) {
@@ -644,16 +880,20 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         sections = [];
         groups.replaceChildren();
         for (const section of definitions) {
-            const available = section.rows.filter(row => row.page ? openPage : row.pick
-                || (typeof row.status === 'string' ? document.querySelector(row.status) : row.status) || controlOf(row));
+            const available = section.rows.filter(row => row.profileHeader || row.wallpaperGallery || row.loreEntry
+                || (row.page ? openPage : row.pick
+                || (typeof row.status === 'string' ? document.querySelector(row.status) : row.status) || controlOf(row)));
             if (!available.length) continue;
             const group = document.createElement(section.collapsed ? 'details' : 'section');
-            group.className = 'tt-sp-group';
-            const heading = document.createElement(section.collapsed ? 'summary' : 'h2');
-            heading.textContent = t(section.title);
+            group.className = section.flush ? 'tt-sp-group tt-sp-group-flush' : 'tt-sp-group';
             const content = document.createElement('div');
-            group.append(heading, content);
-            const entry = { title: section.title, definitions: available, node: group, content, rows: [], built: false };
+            if (section.title) {
+                const heading = document.createElement(section.collapsed ? 'summary' : 'h2');
+                heading.textContent = t(section.title);
+                group.append(heading);
+            }
+            group.append(content);
+            const entry = { title: section.title, definitions: available, node: group, content, rows: [], built: false, noteNode: null };
             sections.push(entry);
             if (section.collapsed) {
                 group.open = presentation.openSections?.includes(section.title) || false;
@@ -661,13 +901,14 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
                     if (!disposed && sections.includes(entry) && group.open) fillSection(entry);
                 });
             }
+            groups.append(group);
             if (section.note) {
                 const note = document.createElement('p');
                 note.className = 'tt-sp-note';
                 note.textContent = t(section.note);
-                group.append(note);
+                entry.noteNode = note;
+                groups.append(note);
             }
-            groups.append(group);
         }
         searchInput.value = presentation.query || '';
         if (searchInput.value) {
@@ -689,7 +930,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         if (keyOf(sections) !== signature) build(sections);
     }
 
-    if (openNative) {
+    if (openNative && !schema.hideNativeLink) {
         const group = document.createElement('section');
         group.className = 'tt-sp-group';
         const link = rowButton('tt-sp-link');
@@ -719,6 +960,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     build(currentSections(), state || {});
     return {
         element: page,
+        searchable: schema.searchable !== false,
         refresh() { refresh(); rebuildIfChanged(); },
         closeSheet,
         getState,
