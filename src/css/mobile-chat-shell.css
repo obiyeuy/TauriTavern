@@ -354,21 +354,22 @@ body.tt-mobile-chat-shell #chat {
     background: transparent !important; border: 0; border-radius: 0; box-shadow: none;
 }
 body.tt-mobile-chat-shell #chat.tt-actions-open { z-index: 4007; }
+/* #sheld is the stacking context that owns the message sheet; lift it above
+ * the app bar so the scrim covers the whole screen while a sheet is open. */
+body.tt-mobile-chat-shell.tt-message-sheet-open #sheld { z-index: 3011; }
 body.tt-mobile-chat-shell #chat .mes {
     display: grid; flex: 0 0 auto; position: relative; grid-template-columns: 44px minmax(0, 1fr); align-items: start;
     width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent !important; box-shadow: none;
 }
 body.tt-mobile-chat-shell #chat .mesAvatarWrapper { display: none; }
-body.tt-mobile-chat-shell #chat :is(.swipe_left, .swipeRightBlock) {
-    position: static; grid-row: 2; z-index: 2; opacity: 1;
-}
-body.tt-mobile-chat-shell #chat .swipe_left { grid-column: 1; margin-left: 6px; }
-body.tt-mobile-chat-shell #chat .swipeRightBlock { display: flex; grid-column: 2; justify-self: start; flex-direction: row-reverse; }
+/* Reply versions live in the message sheet, which adopts these controls the
+ * first time it opens; until then the native copies stay out of the bubble row.
+ * ST toggles their inline display, so only !important keeps them hidden. */
+body.tt-mobile-chat-shell #chat .mes > :is(.swipe_left, .swipeRightBlock) { display: none !important; }
 body.tt-mobile-chat-shell #chat :is(.swipe_left, .swipe_right, .swipes-counter) {
     display: flex; align-items: center; justify-content: center; width: 40px; min-width: 40px; height: 36px;
     margin-block: 2px 0; color: var(--tt-accent); opacity: 1; touch-action: manipulation;
 }
-body.tt-mobile-chat-shell:not(.swipeAllMessages) #chat .mes:not(.last_mes) > :is(.swipe_left, .swipeRightBlock) { display: none; }
 body.tt-mobile-chat-shell #chat .mes_block {
     position: relative; grid-column: 1 / -1; grid-row: 1;
     width: fit-content; min-width: 96px; max-width: min(94%, 740px);
@@ -378,8 +379,6 @@ body.tt-mobile-chat-shell #chat .mes_block {
 body.tt-mobile-chat-shell #chat .mes[is_user="true"] .mes_block {
     margin: 0 4px 0 auto; background: var(--tt-outgoing); border-radius: 14px 14px 4px 14px;
 }
-/* Reserve bottom-right room for timestamp + compact action trigger without :has() queries. */
-body.tt-mobile-chat-shell #chat .mes_text { padding-bottom: 18px; }
 /* One-to-one chats already name the character in the app bar. */
 body.tt-mobile-chat-shell[data-tt-group-chat="false"] #chat .mes:not([is_user="true"]) .name_text { display: none; }
 body.tt-mobile-chat-shell[data-tt-group-chat="false"] #chat .mes:not([is_user="true"]) .ch_name { min-height: 0; margin: 0; }
@@ -403,6 +402,12 @@ body.tt-mobile-chat-shell #chat .mes_text {
 }
 body.tt-mobile-chat-shell #chat .mes_text p { margin: 0 0 6px; font-weight: inherit; }
 body.tt-mobile-chat-shell #chat .mes_text p:last-child { margin-bottom: 0; }
+/* Telegram keeps the time on the last text line when it fits: an inline spacer
+ * as wide as time + action trigger ends the text and wraps only when needed. */
+body.tt-mobile-chat-shell #chat .mes_text > p:last-child { display: inline; }
+body.tt-mobile-chat-shell #chat .mes_text::after {
+    content: ""; display: inline-block; width: 74px; height: 15px; vertical-align: bottom; pointer-events: none;
+}
 body.tt-mobile-chat-shell #chat .mes_text em { color: var(--tt-muted); }
 body.tt-mobile-chat-shell #chat .mes_text q { color: var(--tt-accent); }
 body.tt-mobile-chat-shell #chat .mes_text :is(img, video, iframe) { max-width: 100%; }
@@ -434,6 +439,8 @@ body.tt-mobile-chat-shell #chat .extraMesButtonsHint[aria-expanded="true"] {
 }
 /* A fixed sheet must escape the message's content-visibility containing block. */
 body.tt-mobile-chat-shell #chat .mes.tt-actions-open { content-visibility: visible !important; }
+/* The trigger's z-index would trap the sheet below the message scrim. */
+body.tt-mobile-chat-shell #chat .mes.tt-actions-open .mes_buttons { z-index: auto; }
 body.tt-mobile-chat-shell #chat .mes.tt-actions-open::after {
     content: ""; position: fixed; z-index: 4006; inset: 0; background: #0006;
 }
@@ -461,17 +468,28 @@ body.tt-mobile-chat-shell #chat .tt-message-action-group summary::-webkit-detail
 body.tt-mobile-chat-shell #chat .tt-message-action-group[hidden] { display: none; }
 body.tt-mobile-chat-shell #chat .tt-message-action-group h3 { display: none; }
 body.tt-mobile-chat-shell #chat .tt-ma-quick > div {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+    display: flex; flex-direction: row; gap: 8px;
     padding-bottom: 10px; border-bottom: 1px solid var(--tt-line);
 }
 body.tt-mobile-chat-shell #chat .tt-ma-quick .mes_button {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-    width: 100%; min-height: 62px; padding: 8px 4px;
+    display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    width: auto; min-height: 62px; padding: 8px 4px;
     color: var(--tt-accent); background: var(--tt-field); border-radius: 12px; font-size: 18px; text-align: center;
 }
-body.tt-mobile-chat-shell #chat .tt-ma-quick .mes_button::after {
+/* Quick tiles keep compact two-line labels; the shared sheet label rule below
+ * has equal specificity, so these selectors name the sheet as well. */
+body.tt-mobile-chat-shell #chat .extraMesButtons .tt-ma-quick .mes_button::after {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
     margin-left: 0; font-size: 12px; line-height: 15px; color: var(--tt-text); font-weight: 500;
 }
+/* Native rule: the checkpoint link exists only on messages that own a checkpoint. */
+body.tt-mobile-chat-shell #chat .mes:is([bookmark_link=""], :not([bookmark_link])) .mes_bookmark { display: none !important; }
+body.tt-mobile-chat-shell #chat .extraMesButtons .swipes-counter:empty { display: none; }
+body.tt-mobile-chat-shell #chat .extraMesButtons .tt-ma-swipes .mes_swipe_picker {
+    display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 14px;
+    color: var(--tt-accent); background: var(--tt-field); border-radius: 10px; font-size: 15px;
+}
+body.tt-mobile-chat-shell #chat .extraMesButtons .tt-ma-swipes .mes_swipe_picker::after { font-size: 14px; }
 body.tt-mobile-chat-shell #chat .tt-ma-swipes > div {
     flex-direction: row; align-items: center; justify-content: center; gap: 10px;
     padding: 6px 0 10px; border-bottom: 1px solid var(--tt-line);
@@ -602,6 +620,45 @@ body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_button_bar { grid-colum
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #form_character_search_form { display: none !important; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] #charListFixedTop:not(:has(#tt-character-groups)):not(:has(.rm_tag_controls .tag:is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"], [aria-expanded="true"]), .rm_tag_controls .showTagList.indicator)) { display: none; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #character_import_button { display: none !important; }
+/* Character Management page: Telegram contacts layout. Search leads, one flat
+ * row of icon actions follows, and the native pin/hotswap chrome stays out. */
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel :is(#CharListButtonAndHotSwaps, #rm_button_search) { display: none !important; }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel[data-tt-menu="rm_characters_block"] #rm_PinAndTabs { display: none !important; }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel[data-tt-menu="rm_characters_block"] { padding: 0; background: var(--tt-surface); }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #charListFixedTop {
+    display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 4px; border-bottom: 1px solid var(--tt-line);
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #form_character_search_form { order: -1; }
+/* The drawer input reset clears backgrounds with !important; restore the search glyph. */
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #character_search_bar {
+    min-height: 40px; border-radius: 20px !important; border: 0 !important;
+    background: var(--tt-field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236a7d8b' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='m16 16 5 5'/%3E%3C/svg%3E") 13px center/18px no-repeat !important;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel .rm_tag_controls { margin: 0; }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_button_bar { flex-wrap: nowrap; gap: 2px; padding: 0; }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_button_bar > :is(.menu_button, #character_import_button),
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_buttons_container > .menu_button {
+    flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0;
+    display: grid; place-items: center; color: var(--tt-accent); background: transparent; border: 0; border-radius: 50%;
+    font-size: 18px; box-shadow: none;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_button_bar > :is(.menu_button, #character_import_button):active { background: var(--tt-accent-soft); }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #character_sort_order {
+    flex: 1 1 auto; min-width: 88px; height: 44px; min-height: 44px; margin-left: auto; text-align: right;
+    border: 0 !important; background-color: transparent !important;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_print_characters_pagination {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; order: 3; padding: 4px 8px; border-top: 1px solid var(--tt-line);
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_print_characters_pagination > .paginationjs { flex: 1 1 auto; min-width: 0; order: 2; }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_print_characters_pagination > .menu_button {
+    width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; color: var(--tt-icon);
+    background: transparent; border: 0; border-radius: 50%;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_print_characters_pagination > .menu_button[aria-pressed="true"] { color: var(--tt-accent); background: var(--tt-accent-soft); }
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel .paginationjs-size-changer select {
+    min-height: 36px; padding: 4px 10px; border: 0 !important; background: var(--tt-field) !important; font-size: 13px;
+}
 body.tt-mobile-chat-shell #tt-roles-fab {
     position: fixed; z-index: 3005; right: max(16px, var(--tt-inset-right, 0px));
     bottom: calc(16px + var(--tt-shell-tabs-height));
@@ -741,7 +798,7 @@ body.tt-mobile-chat-shell .paginationjs { display: flex; align-items: center; wi
 body.tt-mobile-chat-shell .paginationjs-nav { font-size: 12px; font-weight: 400; white-space: nowrap; }
 body.tt-mobile-chat-shell .paginationjs-pages:not(:has(li:not(.disabled))) { display: none; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_print_characters_pagination:not(:has(.paginationjs-pages li:not(.disabled))) { display: none; }
-body.tt-mobile-chat-shell[data-tt-chat-view="roles"]:has(#rm_print_characters_pagination .paginationjs-pages li:not(.disabled)) #tt-roles-fab {
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-paged="true"] #tt-roles-fab {
     bottom: calc(54px + var(--tt-shell-tabs-height));
 }
 body.tt-mobile-chat-shell .paginationjs-pages ul { margin: 0; gap: 3px; }
@@ -1010,11 +1067,72 @@ body.tt-mobile-chat-shell :where(.drawer-content, #select_chat_popup, .popup) :i
     outline: 2px solid var(--tt-accent); outline-offset: 2px;
 }
 body.tt-mobile-chat-shell input[type="checkbox"], body.tt-mobile-chat-shell input[type="range"] { accent-color: var(--tt-accent); }
+/* Native ST controls draw themselves from theme colours meant for dark glass
+ * (text-coloured checkbox fills, black slider tracks, gradient section bars).
+ * Restate them with the shell palette; :where() keeps shell-owned rows ahead. */
+body.tt-mobile-chat-shell :where(input[type="checkbox"]) {
+    width: 20px; height: 20px; margin: 0; border: 2px solid color-mix(in srgb, var(--tt-muted) 75%, transparent);
+    border-radius: 5px; outline: 0; background: transparent; box-shadow: none; filter: none; transform: none;
+    transition: background-color var(--tt-motion-press) ease, border-color var(--tt-motion-press) ease;
+}
+body.tt-mobile-chat-shell :where(input[type="checkbox"])::before {
+    width: 11px; height: 11px; box-shadow: inset 1em 1em var(--tt-on-accent);
+}
+body.tt-mobile-chat-shell :where(input[type="checkbox"]:checked) { background: var(--tt-accent); border-color: var(--tt-accent); }
+body.tt-mobile-chat-shell :where(input[type="checkbox"]:disabled) { opacity: .45; }
+body.tt-mobile-chat-shell :where(input[type="range"]) {
+    height: 30px; background: transparent; box-shadow: none; filter: none; border: 0;
+}
+body.tt-mobile-chat-shell :where(input[type="range"])::-webkit-slider-runnable-track {
+    height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--tt-muted) 35%, transparent);
+}
+body.tt-mobile-chat-shell :where(input[type="range"])::-webkit-slider-thumb {
+    width: 18px; height: 18px; margin-top: -7.5px; border: 0; border-radius: 50%; background: var(--tt-primary);
+}
+body.tt-mobile-chat-shell :is(.standoutHeader, #user-settings-block h4,
+    #extensions_settings .inline-drawer-toggle.inline-drawer-header, #extensions_settings2 .inline-drawer-toggle.inline-drawer-header) {
+    background-image: none !important; border: 0 !important; box-shadow: none;
+}
+body.tt-mobile-chat-shell :is(.standoutHeader, #user-settings-block h4) {
+    margin: 14px 0 6px; padding: 0 4px; border-radius: 0; color: var(--tt-accent);
+    font-size: 14px; line-height: 22px; font-weight: 600; background: transparent !important;
+}
+body.tt-mobile-chat-shell .drawer-content :is(.menu_button, .right_menu_button):is(.disabled, :disabled) { opacity: .45; filter: none; }
+/* ST's neo sliders declare every property !important. */
+body.tt-mobile-chat-shell .neo-range-slider {
+    height: 3px !important; margin-top: 14px !important; border-radius: 2px !important;
+    background: color-mix(in srgb, var(--tt-muted) 35%, transparent) !important; box-shadow: none !important; filter: none;
+}
+body.tt-mobile-chat-shell .neo-range-input {
+    margin-top: 8px; color: var(--tt-text); background: var(--tt-field) !important;
+    border: 1px solid var(--tt-line) !important; border-radius: var(--tt-radius-control) !important;
+}
+body.tt-mobile-chat-shell :is(.drawer-content, .popup) code {
+    color: var(--tt-text); background: var(--tt-field); border: 1px solid var(--tt-line); border-radius: 5px;
+}
+/* Telegram uses a plain chevron for disclosure rows, not a filled disc. */
+body.tt-mobile-chat-shell .inline-drawer-icon.fa-circle-chevron-down::before { content: "\f078"; }
+body.tt-mobile-chat-shell .inline-drawer-icon.fa-circle-chevron-up::before { content: "\f077"; }
+body.tt-mobile-chat-shell .inline-drawer-icon { font-size: 14px !important; }
 body.tt-mobile-chat-shell :is(#options, #extensionsMenu, .list-group, .popup) {
     color: var(--tt-text); background: var(--tt-surface); border: 1px solid var(--tt-line);
     border-radius: 14px; box-shadow: 0 8px 32px #10233228; backdrop-filter: none;
 }
-body.tt-mobile-chat-shell :is(#options, #extensionsMenu) :is(a, .list-group-item) { min-height: 46px; padding: 10px 16px; }
+/* Composer menus share the app-bar popup menu: ST's desktop hover dimming has
+ * no touch equivalent, so items stay fully legible with a press highlight. */
+body.tt-mobile-chat-shell :is(#options .options-content, #extensionsMenu) { padding: 6px; border: 0; }
+body.tt-mobile-chat-shell :is(#options .options-content a, #extensionsMenu > .extension_container > div, #extensionsMenu > div:not(.extension_container), #extensionsMenu .list-group-item) {
+    display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 0 14px;
+    color: var(--tt-text); opacity: 1; border-radius: 10px; font-size: 15px; font-weight: 500;
+    text-decoration: none; transition: background-color var(--tt-motion-press) ease;
+}
+body.tt-mobile-chat-shell :is(#options .options-content a, #extensionsMenu > .extension_container > div, #extensionsMenu > div:not(.extension_container), #extensionsMenu .list-group-item):active {
+    background: var(--tt-accent-soft);
+}
+body.tt-mobile-chat-shell :is(#options .options-content, #extensionsMenu) :is(i, .extensionsMenuExtensionButton, .fa-solid, .fa-regular) {
+    flex: 0 0 22px; width: 22px; color: var(--tt-icon); font-size: 17px; opacity: 1;
+}
+body.tt-mobile-chat-shell #options .options-content hr { margin: 4px 8px; border-top-color: var(--tt-line); }
 body.tt-mobile-chat-shell a { color: var(--tt-accent); }
 html.tt-oled-background body.tt-mobile-chat-shell { --tt-wallpaper: #000; }
 html.tt-oled-background body.tt-mobile-chat-shell #chat,
@@ -1086,7 +1204,7 @@ body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-roo
     margin: auto; padding: 0; border: 0; border-radius: 0 !important; background: var(--tt-bg);
 }
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-content {
-    margin: 0; padding: 12px 0; min-height: 0; border-radius: 0 !important; background: var(--tt-bg);
+    margin: 0; padding: 0 0 12px; min-height: 0; border-radius: 0 !important; background: var(--tt-bg);
 }
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-body { max-height: 100%; }
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) .popup-controls {
@@ -1100,7 +1218,22 @@ body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-roo
     min-height: 44px; border-radius: 10px; border: 1px solid var(--tt-line); background: var(--tt-field); color: var(--tt-text); font-weight: 500;
 }
 body.tt-mobile-chat-shell .tt-settings-root { width: 100%; font-size: var(--tt-font-body); }
-body.tt-mobile-chat-shell .tt-settings-root .tt-settings-header { padding: 4px 20px 12px; }
+/* Reads as a Telegram settings page: app-bar title, muted intro, accent section
+ * captions over flush white blocks. */
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-header {
+    display: flex; align-items: center; min-height: 56px; margin-bottom: 0;
+    padding: var(--tt-inset-top, 0px) 16px 0; color: var(--tt-text); background: var(--tt-surface);
+    border-bottom: 1px solid var(--tt-line); font-size: 20px; font-weight: 600;
+}
+body.tt-mobile-chat-shell .tt-settings-root > .tt-settings-section-note,
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-header + .tt-settings-section-note {
+    margin: 0; padding: 12px 20px; color: var(--tt-muted);
+}
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-section + .tt-settings-section { margin-top: 12px; }
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-section-title {
+    color: var(--tt-accent); font-size: 14px; line-height: 22px; font-weight: 600;
+}
+body.tt-mobile-chat-shell .tt-settings-root .tt-settings-section-title :is(i, svg, .fa-solid) { display: none; }
 body.tt-mobile-chat-shell .tt-settings-root .tt-settings-section {
     padding: 16px 20px; border: 0; border-radius: 0; background: var(--tt-surface);
 }
