@@ -501,10 +501,13 @@ export function installMobileChatShell({
         }
     }
 
+    let lastChatEnteredAt = 0;
+
     function changeView(target, direction = 'forward') {
         body.dataset.ttMotion = direction;
         if (target.view !== 'roles') closeRoleSearch({ render: false });
         if (target.view !== 'page') searchingPage = false;
+        if (target.view === 'chat' && view !== 'chat') lastChatEnteredAt = Date.now();
         view = target.view;
         if (ROOT_TABS.has(view)) activeRootTab = view;
         panelId = target.panelId || '';
@@ -897,7 +900,8 @@ export function installMobileChatShell({
     }
 
     // Telegram-style header tap opens Character Profile from an active 1-on-1 chat.
-    const openChatProfile = () => {
+    const openChatProfile = event => {
+        if (event?.isTrusted && Date.now() - lastChatEnteredAt < 350) return;
         if (view === 'chat' && !getChat().group) {
             void openPanel('character-card', t('Character profile'));
         }

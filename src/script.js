@@ -1580,9 +1580,10 @@ export async function selectCharacterById(id, { switchMenu = true, chatFile } = 
         }
     } else {
         //if clicked on character that was already selected
-        switchMenu && (selected_button = 'character_edit');
+        const shouldSwitchMenu = switchMenu && !isMobileHost();
+        shouldSwitchMenu && (selected_button = 'character_edit');
         await unshallowCharacter(this_chid);
-        select_selected_character(this_chid, { switchMenu });
+        select_selected_character(this_chid, { switchMenu: shouldSwitchMenu });
     }
 
     if (!selected_group && String(this_chid) === String(id)) {
@@ -10694,10 +10695,13 @@ export async function setCharacterFavorite(character, state) {
     const response = await fetch('/api/characters/merge-attributes', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar: character.avatar, fav }),
+        body: JSON.stringify({ avatar: character.avatar, fav, data: { extensions: { fav } } }),
     });
     await requireOkResponse(response, 'Update favorite');
     character.fav = fav;
+    if (character.data?.extensions && typeof character.data.extensions === 'object') {
+        character.data.extensions.fav = fav;
+    }
     if (this_chid !== undefined && characters[this_chid] === character) {
         updateFavButtonState(fav);
     }
