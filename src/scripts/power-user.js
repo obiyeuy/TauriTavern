@@ -157,7 +157,7 @@ export const power_user = {
         target_length: 400,
     },
     markdown_escape_strings: '',
-    chat_truncation: 100,
+    chat_truncation: isMobileHost() ? 40 : 100,
     streaming_fps: 30,
     smooth_streaming: false,
     smooth_streaming_no_think: false,

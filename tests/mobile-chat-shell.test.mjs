@@ -1111,10 +1111,59 @@ test('点击角色行立即乐观切入聊天顶栏，不回闪旧角色名并�
 
     currentTitle = '新角色';
     onChanged();
+    await new Promise(resolve => f.window.requestAnimationFrame(resolve));
     assert.equal(document.body.dataset.ttChatLoading, undefined);
     assert.equal(document.getElementById('tt-chat-title').textContent, '新角色');
 
     shell.dispose();
+});
+
+test('movingDivs 内的第三方悬浮窗、roles 工具栏状态属性与外观设置精简均符合预期', async () => {
+    const f = await fixture();
+    const { document } = f;
+    f.shell.dispose();
+
+    const movingDivs = document.createElement('div');
+    movingDivs.id = 'movingDivs';
+    const extBall = document.createElement('div');
+    extBall.id = 'wave_floating_ball';
+    extBall.style.position = 'fixed';
+    movingDivs.append(extBall);
+    document.body.append(movingDivs);
+
+    const shell = installMobileChatShell({
+        document,
+        getChat: () => ({ title: '小汐', status: '在线', favorite: false }),
+        busy: () => '',
+        closePanels() {},
+        showCharacters: async () => {},
+        showHistory: async () => {},
+        showPanel: async () => {},
+        notify() {},
+        subscribeChatChanged: () => () => {},
+    });
+    await shell.ready;
+
+    assert.equal(extBall.dataset.ttHiddenOverlay, 'true');
+    assert.equal(document.body.dataset.ttRolesToolbar, 'false');
+
+    await shell.navigate('chat');
+    assert.equal(extBall.dataset.ttHiddenOverlay, undefined);
+    document.querySelector('#tt-chat-more').click();
+    const clearBtn = [...document.querySelectorAll('#tt-chat-actions button')]
+        .find(btn => btn.textContent === 'Clear floating widgets');
+    assert.ok(clearBtn);
+    clearBtn.click();
+    assert.equal(document.getElementById('wave_floating_ball'), null);
+
+    const appearance = mobileSettingsPages['preferences-appearance'];
+    const appearanceRows = appearance.sections.flatMap(section => section.rows);
+    assert.equal(appearanceRows.some(row => row.id === 'chat_width_slider'), false);
+    assert.equal(appearanceRows.some(row => row.action === 'ui-preset-update-button'), true);
+    assert.equal(mobileSettingsPages['preferences-language'], undefined);
+
+    shell.dispose();
+    assert.equal(document.body.dataset.ttRolesToolbar, undefined);
 });
 
 test('释放界面后恢复原生导航，不遗留订阅或重复节点', async () => {

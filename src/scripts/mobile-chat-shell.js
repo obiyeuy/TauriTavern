@@ -1,6 +1,8 @@
 import { mobileChatIcon as icon } from './mobile-chat-icons.js';
 import { syncAttribute, syncBooleanProperty, syncText } from './mobile-chat-dom.js';
 import { renderSettingsPage } from './mobile-settings-page.js';
+import { createMobileGenStatus } from './mobile-gen-status.js';
+import { createMobileOverlayGuard } from './mobile-overlay-guard.js';
 import { isComposingKeyboardEvent } from './util/keyboard-event.js';
 import { mobileSettingsNavigation } from './mobile-settings-schema.js';
 
@@ -471,41 +473,7 @@ export function installMobileChatShell({
         setActions(true);
     }
 
-    const CORE_BODY_IDS = new Set([
-        'sheld', 'top-settings-holder', 'top-bar', 'movingDivs', 'bg1', 'bg_custom', 'bg_tabs',
-        'toast-container', 'shadow_popup', 'dialogue_popup', 'select_chat_popup', 'loading-overlay',
-        'curtain', 'world_popup', 'character_popup',
-    ]);
-    function isCoreBodyElement(el) {
-        if (!el || el.nodeType !== 1) return true;
-        const tag = el.tagName;
-        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'TEMPLATE' || tag === 'DIALOG') return true;
-        if (el.id && (el.id.startsWith('tt-') || CORE_BODY_IDS.has(el.id))) return true;
-        return el.matches?.('.popup, .popup_outer, .tt-select-sheet, .tt-hub-panel, [name="templatesAndPopupsWrapper"]') || false;
-    }
-    function findForeignFixedOverlays() {
-        const win = document.defaultView;
-        return Array.from(body.children || []).filter(el => {
-            if (isCoreBodyElement(el)) return false;
-            if (el.style?.position === 'fixed') return true;
-            try {
-                if (win?.getComputedStyle?.(el)?.position === 'fixed') return true;
-            } catch {}
-            return Boolean(el.querySelector?.('[style*="fixed"]'));
-        });
-    }
-    function syncForeignOverlays() {
-        if (disposed) return;
-        if (view !== 'chat') {
-            for (const el of findForeignFixedOverlays()) {
-                el.dataset.ttHiddenOverlay = 'true';
-            }
-        } else {
-            for (const el of document.querySelectorAll('[data-tt-hidden-overlay="true"]')) {
-                delete el.dataset.ttHiddenOverlay;
-            }
-        }
-    }
+    const overlayGuard = createMobileOverlayGuard({ document, isChatView: () => view === 'chat' });
     const MOBILE_BUTTON_LABELS = [
         ['#ui_preset_import_button', 'Import'],
         ['#ui_preset_export_button', 'Export'],
@@ -515,11 +483,11 @@ export function installMobileChatShell({
         ['#rm_button_create', 'Create'],
         ['#character_import_button', 'Import'],
         ['#external_import_button', 'URL'],
-        ['#rm_button_group_chats', 'Group'],
+        ['#rm_button_group_chats', 'New group'],
         ['#charListGridToggle', 'View'],
         ['#bulkEditButton', 'Bulk'],
         ['.rm_tag_controls .filterByFavorites', 'Favorites'],
-        ['.rm_tag_controls .filterByGroups', 'Groups'],
+        ['.rm_tag_controls .filterByGroups', 'Groups only'],
         ['.rm_tag_controls .filterByFolder', 'Folders'],
         ['.rm_tag_controls .manageTags', 'Tags'],
         ['.rm_tag_controls .showTagList', 'Filter'],
@@ -543,7 +511,7 @@ export function installMobileChatShell({
         panelAnchor = target.anchor || '';
         panelTitle = target.title || '';
         setActions(false);
-        syncForeignOverlays();
+        overlayGuard.sync();
     }
 
     function render() {
@@ -562,6 +530,9 @@ export function installMobileChatShell({
         // CHARACTER_PAGE_LOADED refreshes the shell, so the FAB can clear the pager without a body :has().
         syncAttribute(body, 'data-tt-roles-paged', String(Boolean(
             document.querySelector('#rm_print_characters_pagination .paginationjs-pages li:not(.disabled)'))));
+        syncAttribute(body, 'data-tt-roles-toolbar', String(Boolean(
+            document.getElementById('tt-character-groups')
+            || document.querySelector('#charListFixedTop .rm_tag_controls .tag:is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"], [aria-expanded="true"]), #charListFixedTop .rm_tag_controls .showTagList.indicator'))));
         syncBooleanProperty(chatSurface, 'inert', view !== 'chat' || !actions.hidden);
 
         syncBooleanProperty(aiPanel, 'hidden', view !== 'ai');
@@ -665,9 +636,8 @@ export function installMobileChatShell({
             ['World Info', 'book', () => openPanel('WorldInfo', t('World Info'))],
             ['API Connections', 'connection', () => openPanel('rm_api_block', t('API Connections'))],
             ['Clear floating widgets', 'close', () => {
-                const overlays = findForeignFixedOverlays();
-                for (const el of overlays) el.remove();
-                notify(overlays.length ? t('Cleared floating widgets') : t('No floating widgets found'));
+                const count = overlayGuard.clearAll();
+                notify(count ? t('Cleared floating widgets') : t('No floating widgets found'));
             }],
         ];
     }
@@ -901,81 +871,8 @@ export function installMobileChatShell({
         return false;
     }
 
-    const genStatus = document.createElement('div');
-    genStatus.id = 'tt-gen-status';
-    genStatus.className = 'tt-gen-status';
-    genStatus.setAttribute('role', 'status');
-    genStatus.setAttribute('aria-live', 'polite');
-    genStatus.hidden = true;
-    const sheldEl = document.getElementById('sheld');
-    const formSheldEl = document.getElementById('form_sheld');
-    if (sheldEl && formSheldEl && formSheldEl.parentNode === sheldEl) {
-        sheldEl.insertBefore(genStatus, formSheldEl);
-    }
-
-    let genTimer = null;
-    let genStartedAt = 0;
-    const clearGenTimer = () => {
-        if (!genTimer) return;
-        const clearInt = document.defaultView?.clearInterval || clearInterval;
-        clearInt(genTimer);
-        genTimer = null;
-    };
-    const clearGenerationStatus = () => {
-        clearGenTimer();
-        genStatus.hidden = true;
-        delete genStatus.dataset.state;
-        genStatus.replaceChildren();
-    };
-    const setGenerating = active => {
-        if (!active) {
-            clearGenTimer();
-            if (genStatus.dataset.state === 'generating') clearGenerationStatus();
-            return;
-        }
-        clearGenTimer();
-        genStartedAt = Date.now();
-        genStatus.dataset.state = 'generating';
-        genStatus.hidden = false;
-        genStatus.innerHTML = `<div class="tt-gen-status-row"><span class="tt-gen-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="tt-gen-status-text"></span><span class="tt-gen-status-time">0s</span><button type="button" class="tt-gen-btn tt-gen-btn-stop"></button></div>`;
-        genStatus.querySelector('.tt-gen-status-text').textContent = t('Generating reply…');
-        const timeEl = genStatus.querySelector('.tt-gen-status-time');
-        const stopBtn = genStatus.querySelector('.tt-gen-btn-stop');
-        stopBtn.textContent = t('Stop');
-        stopBtn.addEventListener('click', () => generation?.stop?.());
-        const setInt = document.defaultView?.setInterval || setInterval;
-        genTimer = setInt(() => {
-            const elapsed = Math.max(0, Math.floor((Date.now() - genStartedAt) / 1000));
-            syncText(timeEl, `${elapsed}s`);
-        }, 1000);
-    };
-    const showGenerationError = ({ message: reason, type = 'normal', partial = false } = {}) => {
-        clearGenTimer();
-        genStatus.dataset.state = 'failed';
-        genStatus.hidden = false;
-        genStatus.innerHTML = `<div class="tt-gen-status-head"><strong class="tt-gen-status-title"></strong></div><div class="tt-gen-status-reason"></div><div class="tt-gen-status-actions"></div>`;
-        genStatus.querySelector('.tt-gen-status-title').textContent = partial ? t('Generation interrupted') : t('Generation failed');
-        genStatus.querySelector('.tt-gen-status-reason').textContent = String(reason || t('Generation failed')).trim();
-        const actionsRow = genStatus.querySelector('.tt-gen-status-actions');
-        const addAction = (label, primary, handler) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = primary ? 'tt-gen-btn tt-gen-btn-primary' : 'tt-gen-btn';
-            btn.textContent = label;
-            btn.addEventListener('click', () => {
-                clearGenerationStatus();
-                handler?.();
-            });
-            actionsRow.append(btn);
-        };
-        if (partial) {
-            addAction(t('Continue'), true, () => generation?.continueGen?.());
-            addAction(t('Regenerate'), false, () => generation?.regenerate?.());
-        } else {
-            addAction(t('Retry'), true, () => generation?.retry?.(type));
-        }
-        addAction(t('Dismiss'), false, null);
-    };
+    const genStatus = createMobileGenStatus({ document, translate: t, generation });
+    const { setGenerating, showGenerationError, clear: clearGenerationStatus } = genStatus;
 
     let chatLoadingTimer = null;
     let pendingChat = null;
@@ -990,10 +887,13 @@ export function installMobileChatShell({
     };
 
     function chatChanged() {
-        clearChatLoading();
+        pendingChat = null;
         clearGenerationStatus();
         if (view === 'roles' || view === 'history') void present({ view: 'chat' });
         else render();
+        const raf = document.defaultView?.requestAnimationFrame;
+        if (typeof raf === 'function') raf(() => clearChatLoading());
+        else clearChatLoading();
     }
 
     // Telegram-style header tap opens Character Profile from an active 1-on-1 chat.
@@ -1121,6 +1021,7 @@ export function installMobileChatShell({
     retryButton.addEventListener('click', () => void retry?.());
 
     function openRowActionSheet(row) {
+        try { document.defaultView?.navigator?.vibrate?.(10); } catch {}
         const name = row.querySelector('.ch_name')?.textContent?.trim() || t('Chats');
         const isFav = row.classList.contains('is_fav');
         const chId = row.dataset.chid !== undefined ? Number(row.dataset.chid) : undefined;
@@ -1223,13 +1124,6 @@ export function installMobileChatShell({
     document.addEventListener('click', onRowClickSuppress, true);
     document.addEventListener('contextmenu', onRowContextMenu, true);
 
-    const bodyOverlayObserver = document.defaultView?.MutationObserver
-        ? new document.defaultView.MutationObserver(() => {
-            if (!disposed && view !== 'chat') syncForeignOverlays();
-        })
-        : null;
-    bodyOverlayObserver?.observe(body, { childList: true });
-
     const unsubscribe = subscribeChatChanged(chatChanged);
     renderTheme();
     render();
@@ -1248,12 +1142,8 @@ export function installMobileChatShell({
             controller?.abort();
             unsubscribe();
             clearChatLoading();
-            clearGenerationStatus();
-            genStatus.remove();
-            bodyOverlayObserver?.disconnect();
-            for (const el of document.querySelectorAll('[data-tt-hidden-overlay="true"]')) {
-                delete el.dataset.ttHiddenOverlay;
-            }
+            genStatus.dispose();
+            overlayGuard.dispose();
             for (const el of document.querySelectorAll('[data-tt-mobile-label]')) {
                 el.removeAttribute('data-tt-mobile-label');
             }
@@ -1289,6 +1179,8 @@ export function installMobileChatShell({
             delete body.dataset.ttConnected;
             delete body.dataset.ttMotion;
             delete body.dataset.ttRolesSearch;
+            delete body.dataset.ttRolesPaged;
+            delete body.dataset.ttRolesToolbar;
             delete body.dataset.ttGroupChat;
             if (previousTheme === undefined) delete body.dataset.ttColorScheme;
             else body.dataset.ttColorScheme = previousTheme;
