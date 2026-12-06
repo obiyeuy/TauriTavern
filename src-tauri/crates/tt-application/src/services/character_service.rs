@@ -294,7 +294,9 @@ impl CharacterService {
 
         let raw_json = self.repository.read_character_card_json(name).await?;
         let mut card_value = card_contract::parse_character_card_json(&raw_json)?;
-        merge_json_value_with_unset(&mut card_value, dto.update);
+        let mut update = dto.update;
+        Self::sync_fav_merge_fields(&mut update);
+        merge_json_value_with_unset(&mut card_value, update);
         let updated = self
             .write_character_card_value(
                 name,
@@ -688,10 +690,41 @@ impl CharacterService {
         Some(current)
     }
 
+    /// Keep root `fav` and `data.extensions.fav` synchronized when merging partial card attributes.
+    fn sync_fav_merge_fields(update: &mut Value) {
+        let Some(root_object) = update.as_object_mut() else {
+            return;
+        };
+        let root_fav = root_object.get("fav").and_then(Value::as_bool);
+        let ext_fav = root_object
+            .get("data")
+            .and_then(|d| d.get("extensions"))
+            .and_then(|e| e.get("fav"))
+            .and_then(Value::as_bool);
+
+        if let Some(fav) = root_fav {
+            if ext_fav.is_none() {
+                let data_entry = root_object
+                    .entry("data".to_string())
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Some(data_object) = data_entry.as_object_mut() {
+                    let ext_entry = data_object
+                        .entry("extensions".to_string())
+                        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                    if let Some(ext_object) = ext_entry.as_object_mut() {
+                        ext_object.insert("fav".to_string(), Value::Bool(fav));
+                    }
+                }
+            }
+        } else if let Some(fav) = ext_fav {
+            root_object.insert("fav".to_string(), Value::Bool(fav));
+        }
+    }
+
     async fn merge_character_card_value_for_bulk(
         &self,
         name: &str,
-        update: Value,
+        mut update: Value,
         filter_path: Option<&str>,
     ) -> Result<bool, ApplicationError> {
         let raw_json = self.repository.read_character_card_json(name).await?;
@@ -703,6 +736,7 @@ impl CharacterService {
             return Ok(false);
         }
 
+        Self::sync_fav_merge_fields(&mut update);
         merge_json_value_with_unset(&mut card_value, update);
         self.write_character_card_value(
             name,

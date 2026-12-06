@@ -923,3 +923,57 @@ async fn character_service_single_merge_preserves_open_fields_and_uses_upstream_
 
     let _ = fs::remove_dir_all(root).await;
 }
+
+#[tokio::test]
+async fn merge_character_card_data_syncs_fav_across_root_and_extensions() {
+    let root = temp_root("merge-fav-sync");
+    let service = character_service(&root).await;
+    service
+        .create_character(create_character("Alice", Some(character_card("Alice", json!({})))))
+        .await
+        .expect("create character");
+
+    service
+        .merge_character_card_data(
+            "Alice",
+            MergeCharacterCardDataDto {
+                update: json!({ "fav": true }),
+            },
+        )
+        .await
+        .expect("set fav true");
+
+    let stored_fav = read_stored_card(&root, "Alice").await;
+    assert_eq!(stored_fav.get("fav"), Some(&json!(true)));
+    assert_eq!(stored_fav.pointer("/data/extensions/fav"), Some(&json!(true)));
+
+    let reloaded = character_service(&root)
+        .await
+        .get_all_characters(true)
+        .await
+        .expect("reload after fav true");
+    assert!(reloaded[0].fav);
+
+    service
+        .merge_character_card_data(
+            "Alice",
+            MergeCharacterCardDataDto {
+                update: json!({ "fav": false }),
+            },
+        )
+        .await
+        .expect("set fav false");
+
+    let stored_unfav = read_stored_card(&root, "Alice").await;
+    assert_eq!(stored_unfav.get("fav"), Some(&json!(false)));
+    assert_eq!(stored_unfav.pointer("/data/extensions/fav"), Some(&json!(false)));
+
+    let reloaded_unfav = character_service(&root)
+        .await
+        .get_all_characters(true)
+        .await
+        .expect("reload after fav false");
+    assert!(!reloaded_unfav[0].fav);
+
+    let _ = fs::remove_dir_all(root).await;
+}

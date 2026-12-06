@@ -213,6 +213,8 @@ body.tt-mobile-chat-shell #top-settings-holder > .drawer > .drawer-content {
     backdrop-filter: none; -webkit-backdrop-filter: none;
     box-shadow: none; pointer-events: auto;
 }
+body.tt-mobile-chat-shell:not([data-tt-chat-view="roles"]):not([data-tt-chat-view="panel"]) #top-settings-holder > .drawer > .drawer-content { display: none !important; }
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_ch_create_block { display: none !important; }
 body.tt-mobile-chat-shell #top-settings-holder .scrollableInner { min-height: 0; max-height: none; padding: 0; }
 
 /* Telegram app bar: clean flat surface with crisp 1px hairline. */
@@ -734,7 +736,7 @@ body.tt-mobile-chat-shell .rm_tag_controls .tag:is(:hover, :active) { color: var
 body.tt-mobile-chat-shell .rm_tag_controls .tag .tag_name { font-size: 14px; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] .rm_tag_controls :is(.filterByGroups, .filterByFolder, .manageTags) { display: none; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] .rm_tag_controls :is(.filterByGroups, .filterByFolder):is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"]) { display: flex; }
-body.tt-mobile-chat-shell[data-tt-chat-view="roles"] .rm_tag_controls .tag.actionable { aspect-ratio: auto; }
+body.tt-mobile-chat-shell .rm_tag_controls .tag.actionable { aspect-ratio: auto; width: auto; padding: 0 12px; white-space: nowrap; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] .rm_tag_controls .tag.actionable::after {
     content: attr(data-tt-label) / ""; font-family: inherit; font-size: 13px;
     line-height: 20px; font-weight: 500; white-space: nowrap;
@@ -752,7 +754,7 @@ body.tt-mobile-chat-shell #rm_print_characters_block {
 body.tt-mobile-chat-shell #rm_print_characters_block :is(.character_select, .group_select) {
     display: flex; flex: 0 0 auto; position: relative; flex-direction: row; align-items: center; gap: 12px;
     min-height: 64px; margin: 0; padding: 7px 14px 7px 12px;
-    content-visibility: auto; contain-intrinsic-block-size: auto 72px;
+    content-visibility: auto; contain-intrinsic-block-size: auto 72px; contain: layout style;
     border: 0; border-radius: 0;
     color: var(--tt-text); background: transparent;
     backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
@@ -920,7 +922,7 @@ body.tt-mobile-chat-shell .tt-current-chat-row:active { background: var(--tt-fie
 /* Authentic Telegram flat flush sections: no outer margins, no borders, 12px recessed gap. */
 body.tt-mobile-chat-shell .tt-settings-group {
     padding: 2px 0; margin: 0 0 8px; background: var(--tt-surface);
-    border: 0; border-radius: 0; box-shadow: var(--tt-card-shadow);
+    border: 0; border-radius: 0; box-shadow: var(--tt-card-shadow); contain: layout style;
 }
 body.tt-mobile-chat-shell .tt-settings-group h2 {
     margin: 0; padding: 10px 16px 4px; color: var(--tt-accent);
@@ -1136,7 +1138,7 @@ body.tt-mobile-chat-shell .inline-drawer-icon.fa-circle-chevron-up::before { con
 body.tt-mobile-chat-shell .inline-drawer-icon { font-size: 14px !important; }
 body.tt-mobile-chat-shell :is(#options, #extensionsMenu, .list-group, .popup) {
     color: var(--tt-text); background: var(--tt-surface); border: 1px solid var(--tt-line);
-    border-radius: 14px; box-shadow: 0 8px 32px #10233228; backdrop-filter: none;
+    border-radius: 14px; box-shadow: 0 8px 32px #10233228; backdrop-filter: none; -webkit-backdrop-filter: none; contain: layout style;
 }
 /* Composer menus share the app-bar popup menu: ST's desktop hover dimming has
  * no touch equivalent, so items stay fully legible with a press highlight. */
@@ -1219,11 +1221,11 @@ body.tt-mobile-chat-shell dialog.popup {
     padding: 20px; border-radius: 16px; animation: tt-dialog-in 160ms var(--tt-ease);
 }
 body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) {
-    width: min(calc(100vw - 24px), 520px); height: auto !important; min-height: 0 !important;
-    max-height: min(84dvh, calc(var(--doc-height, 100dvh) - 32px)); padding: 16px;
+    width: min(calc(100vw - 24px), 520px); height: fit-content !important; min-height: 0 !important;
+    max-height: min(84dvh, calc(var(--doc-height, 100dvh) - 32px)); margin: auto; padding: 16px;
 }
 body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) .popup-body {
-    height: auto; max-height: calc(84dvh - 32px);
+    height: auto !important; max-height: calc(84dvh - 32px);
 }
 body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) .popup-content {
     flex-grow: 0; margin-top: 4px; padding: 0 2px;
@@ -1583,22 +1585,55 @@ body.tt-mobile-chat-shell .tt-sp-option[aria-checked="true"] .tt-sp-radio {
 
 /* Telegram Contact Profile Header (character-card / character-create) */
 body.tt-mobile-chat-shell .tt-sp-profile-header {
-    display: flex; align-items: center; gap: 16px; padding: 18px 20px; background: var(--tt-surface);
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    gap: 10px; padding: 24px 20px 20px; background: var(--tt-surface);
+    border-bottom: 1px solid var(--tt-line);
 }
 body.tt-mobile-chat-shell .tt-sp-profile-avatar {
-    flex: 0 0 64px; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
+    flex: 0 0 88px; width: 88px; height: 88px; border-radius: 50%; overflow: hidden;
     display: grid; place-items: center; color: #fff; background: #6b9ec2 center/cover no-repeat;
-    font-size: 24px; font-weight: 600;
+    font-size: 32px; font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    border: 2px solid var(--tt-line);
 }
-body.tt-mobile-chat-shell .tt-sp-profile-meta { flex: 1; min-width: 0; }
+body.tt-mobile-chat-shell .tt-sp-profile-meta { width: 100%; min-width: 0; }
 body.tt-mobile-chat-shell .tt-sp-profile-meta strong {
-    display: block; font-size: 19px; line-height: 25px; font-weight: 600; color: var(--tt-text);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    display: block; font-size: 20px; line-height: 26px; font-weight: 600; color: var(--tt-text);
+    white-space: normal; word-break: break-word;
 }
 body.tt-mobile-chat-shell .tt-sp-profile-meta small {
-    display: block; margin-top: 2px; font-size: 14px; color: var(--tt-muted);
+    display: inline-block; margin-top: 4px; padding: 2px 10px; border-radius: 999px;
+    background: var(--tt-field); font-size: 12px; color: var(--tt-muted);
 }
 body.tt-mobile-chat-shell .tt-sp-profile-meta small[hidden] { display: none; }
+
+/* Native character editor fallback (#rm_ch_create_block) mobile polish */
+body.tt-mobile-chat-shell #rm_ch_create_block {
+    padding: 12px 14px 28px; contain: layout style;
+}
+body.tt-mobile-chat-shell #rm_ch_create_block :is(#rm_button_back, #rm_button_selected_ch) { display: none !important; }
+body.tt-mobile-chat-shell #rm_ch_create_block #avatar_load_preview {
+    width: 96px; height: 96px; border-radius: 16px; object-fit: cover; object-position: center 20%;
+}
+body.tt-mobile-chat-shell #rm_ch_create_block .ch_create_top_buttons,
+body.tt-mobile-chat-shell #rm_ch_create_block #create_button_bar {
+    display: flex; flex-wrap: wrap; gap: 8px;
+}
+body.tt-mobile-chat-shell #rm_ch_create_block :is(.ch_create_top_buttons, #create_button_bar) .menu_button,
+body.tt-mobile-chat-shell #rm_ch_create_block #character_popup_ok {
+    min-height: 40px; border-radius: 10px; border: 1px solid var(--tt-line);
+    background: var(--tt-surface); color: var(--tt-text); box-shadow: none;
+}
+body.tt-mobile-chat-shell #rm_ch_create_block #rm_button_delete {
+    background: color-mix(in srgb, var(--tt-danger) 12%, transparent);
+    color: var(--tt-danger); border: 0;
+}
+body.tt-mobile-chat-shell #rm_ch_create_block .tags .tag {
+    background: var(--tt-field); border: 1px solid var(--tt-line); border-radius: 999px; color: var(--tt-text);
+}
+body.tt-mobile-chat-shell #rm_ch_create_block :is(textarea, input[type="text"], select) {
+    background: var(--tt-surface); border: 1px solid var(--tt-line); border-radius: 12px; color: var(--tt-text);
+}
+body.tt-mobile-chat-shell .tt-sp-section { contain: layout style; }
 
 /* Telegram Chat Wallpaper Live Preview + 3-Column Edge-to-Edge Grid */
 body.tt-mobile-chat-shell .tt-sp-wallpaper-gallery { display: flex; flex-direction: column; }
@@ -1752,24 +1787,48 @@ body.tt-mobile-chat-shell #tag_view_list .title_restorable {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
 }
 body.tt-mobile-chat-shell #tag_view_list h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--tt-text); }
+body.tt-mobile-chat-shell #tag_view_list .tag_view_create {
+    min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px;
+    background: var(--tt-accent-soft); color: var(--tt-accent); font-weight: 600;
+}
 body.tt-mobile-chat-shell #tag_view_list .m-b-1 { margin-bottom: 6px !important; }
 body.tt-mobile-chat-shell #tag_view_list small {
     display: block; margin: 6px 0 8px; color: var(--tt-muted); font-size: 12px; line-height: 1.4;
 }
 body.tt-mobile-chat-shell #tag_view_list small p { margin: 2px 0 0; }
-body.tt-mobile-chat-shell #tag_view_list .tag_view_item {
-    display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px 10px;
-    margin-block: 6px; border: 1px solid var(--tt-line); border-radius: 10px; background: var(--tt-field);
+body.tt-mobile-chat-shell #tag_view_list .tag_view_list_tags {
+    background: var(--tt-field); border: 1px solid var(--tt-line); border-radius: 14px; overflow: hidden;
 }
+body.tt-mobile-chat-shell #tag_view_list .tag_view_item {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 48px;
+    margin: 0; padding: 6px 8px 6px 12px; border: 0; border-bottom: 1px solid var(--tt-line);
+    border-radius: 0; background: transparent;
+}
+body.tt-mobile-chat-shell #tag_view_list .tag_view_item:last-child { border-bottom: 0; }
 body.tt-mobile-chat-shell #tag_view_list .tag_view_name {
     flex: 1 1 auto; min-width: 0; width: auto; max-width: 100%; min-height: 36px;
-    padding: 6px 10px; text-align: left; color: var(--tt-text); background: var(--tt-surface);
+    padding: 6px 10px; text-align: left; font-size: 15px; font-weight: 500;
+    color: var(--tt-text); background: transparent !important; border: 0 !important;
     border-radius: 8px; overflow-wrap: anywhere;
 }
-body.tt-mobile-chat-shell #tag_view_list :is(button, .tag_delete) {
-    flex: 0 0 auto; min-height: 36px; min-width: 36px; padding: 0 10px;
+body.tt-mobile-chat-shell #tag_view_list .tag_view_name:focus {
+    background: var(--tt-surface) !important;
 }
-body.tt-mobile-chat-shell #tag_view_list .tag_delete { color: var(--tt-danger); }
+body.tt-mobile-chat-shell #tag_view_list :is(button, .tag_delete) {
+    flex: 0 0 auto;
+}
+body.tt-mobile-chat-shell #tag_view_list button:not(.tag_delete) {
+    min-height: 32px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
+    background: var(--tt-accent-soft); color: var(--tt-accent); font-size: 13px; font-weight: 500;
+}
+body.tt-mobile-chat-shell #tag_view_list .tag_delete {
+    width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0;
+    display: grid; place-items: center; border: 0 !important; border-radius: 50%;
+    background: transparent !important; color: var(--tt-danger) !important;
+}
+dialog.popup:has(#tag_view_list) .popup-controls .popup-button-ok {
+    flex: 1 1 auto; border-radius: 12px;
+}
 body.tt-mobile-chat-shell .tt-group-members { min-width: 0; text-align: left; }
 body.tt-mobile-chat-shell .tt-group-members > input { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; }
 body.tt-mobile-chat-shell .tt-group-member-list label {
@@ -1884,6 +1943,9 @@ body.tt-mobile-chat-shell #chat { transition: opacity 120ms ease; }
 body.tt-mobile-chat-shell[data-tt-chat-loading="true"] #chat {
     opacity: 0; transition: none;
 }
+
+/* Hide Agent Mode toggle button in mobile chat composer */
+body.tt-mobile-chat-shell :is(#ttas_agent_send_toggle, .ttas-agent-send-toggle, #ttas_agent_run_timeline_mount, .ttas-run-timeline-mount, #ttas_agent_run_timeline) { display: none !important; }
 
 /* Hide foreign character/extension floating overlays outside chat view */
 body.tt-mobile-chat-shell [data-tt-hidden-overlay="true"] {

@@ -240,7 +240,6 @@ export function installMobileChatShellRuntime() {
         clearCharacterGroup: () => selectCharacterGroup(),
         toggleFavorite: toggleFavoriteEntity,
         onBackdropChange: () => applyWindowBackdrop(),
-        toggleFavorite: toggleFavoriteEntity,
         generation: {
             stop: () => stopGeneration(),
             retry: type => void Generate(type === 'swipe' ? 'swipe' : 'normal'),
