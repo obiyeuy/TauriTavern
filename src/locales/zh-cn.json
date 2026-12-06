@@ -5048,5 +5048,8 @@
     "Filter": "筛选",
     "Clear floating widgets": "清理悬浮小组件",
     "Cleared floating widgets": "已清理悬浮小组件",
-    "No floating widgets found": "当前没有悬浮小组件"
+    "No floating widgets found": "当前没有悬浮小组件",
+    "New group": "新建群聊",
+    "Groups only": "仅看群聊",
+    "Theme management": "主题管理"
 }

@@ -13,10 +13,16 @@ const preferenceSections = {
             { id: 'chat_display', label: 'Chat Style' },
             { id: 'media_display', label: 'Media display' },
             { id: 'font_scale', label: 'Font Scale' },
-            { id: 'chat_width_slider', label: 'Chat Width' },
             { id: 'reduced_motion' },
             { id: 'compact_input_area' },
             { id: 'hideChatAvatarsEnabled' },
+        ] },
+        { title: 'Theme management', collapsed: true, rows: [
+            { action: 'ui-preset-update-button', label: 'Update a theme file' },
+            { action: 'ui-preset-save-button', label: 'Save as a new theme' },
+            { action: 'ui_preset_import_button', label: 'Import a theme file' },
+            { action: 'ui_preset_export_button', label: 'Export a theme file' },
+            { action: 'ui-preset-delete-button', label: 'Delete a theme' },
         ] },
         { title: 'Message details', collapsed: true, rows: [
             { id: 'messageTimestampsEnabled' },
@@ -81,9 +87,6 @@ const preferenceSections = {
             { id: 'toastr_position', label: 'Notification position' },
             { id: 'play_message_sound' },
             { id: 'play_sound_unfocused' },
-        ] },
-        { title: 'Language', rows: [
-            { id: 'ui_language_select', label: 'Interface language' },
         ] },
         { title: 'Advanced', collapsed: true, rows: [
             { id: 'world_import_dialog' },
@@ -576,12 +579,11 @@ export const mobileSettingsNavigation = [
 ];
 
 const preferencePages = [
-    { id: 'preferences-appearance', title: 'Appearance', help: 'Theme, font size and chat appearance.', groups: ['Appearance'] },
+    { id: 'preferences-appearance', title: 'Appearance', help: 'Theme, font size and chat appearance.', groups: ['Appearance', 'Theme management'] },
     { id: 'preferences-chat', title: 'Chat', help: 'Message details, scrolling and group chats.', groups: ['Chat', 'Message details', 'Group chats'] },
     { id: 'preferences-input', title: 'Sending and editing', help: 'Keyboard, drafts and editing behavior.', groups: ['Sending and editing'] },
     { id: 'preferences-streaming', title: 'Streaming', help: 'How incoming replies appear on screen.', groups: ['Streaming'] },
     { id: 'preferences-notifications', title: 'Notifications and sounds', help: 'Message sounds and notification placement.', groups: ['Notifications and sounds'] },
-    { id: 'preferences-language', title: 'Language', help: 'Interface language.', groups: ['Language'] },
     { id: 'preferences-characters', title: 'Character cards', help: 'Import preferences and character display.', groups: ['Character cards'] },
     { id: 'preferences-advanced', title: 'Advanced', help: 'Developer and compatibility preferences.', groups: ['Advanced'] },
 ];

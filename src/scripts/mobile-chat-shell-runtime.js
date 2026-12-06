@@ -311,7 +311,7 @@ export function installMobileChatShellRuntime() {
         event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED, event_types.CHARACTER_EDITED,
         event_types.CHARACTER_PAGE_LOADED].filter(Boolean);
     for (const event of refreshEvents) eventSource.on(event, shell.refresh);
-    const onGenStarted = type => { if (type !== 'quiet') shell.setGenerating(true); };
+    const onGenStarted = (type, _options, dryRun) => { if (type !== 'quiet' && !dryRun) shell.setGenerating(true); };
     const onGenStopped = () => shell.setGenerating(false);
     const onGenFailed = detail => shell.showGenerationError(detail);
     const onMessageSent = () => shell.clearGenerationStatus();

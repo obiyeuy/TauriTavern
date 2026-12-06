@@ -429,9 +429,12 @@ body.tt-mobile-chat-shell #chat .mes[is_user="true"] .mes_buttons {
 }
 body.tt-mobile-chat-shell #chat .mes_buttons > .mes_button:not(.extraMesButtonsHint) { display: none; }
 body.tt-mobile-chat-shell #chat .extraMesButtonsHint {
-    display: grid; place-items: center; width: 32px; min-width: 32px; height: 28px; min-height: 28px;
+    position: relative; display: grid; place-items: center; width: 32px; min-width: 32px; height: 28px; min-height: 28px;
     padding: 0; color: var(--tt-time); background: transparent; border-radius: 14px;
     filter: none; opacity: .75; font-size: 14px; line-height: 1; touch-action: manipulation;
+}
+body.tt-mobile-chat-shell #chat .extraMesButtonsHint::after {
+    content: ""; position: absolute; inset: -6px -4px;
 }
 body.tt-mobile-chat-shell #chat .mes[is_user="true"] .extraMesButtonsHint {
     color: var(--tt-time-out);
@@ -621,7 +624,7 @@ body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #charListFixedTop {
 body.tt-mobile-chat-shell #rm_button_bar { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_button_bar { grid-column: 2; grid-row: 2; align-self: start; padding: 0; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #form_character_search_form { display: none !important; }
-body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"] #charListFixedTop:not(:has(#tt-character-groups)):not(:has(.rm_tag_controls .tag:is([data-toggle-state="SELECTED"], [data-toggle-state="EXCLUDED"], [aria-expanded="true"]), .rm_tag_controls .showTagList.indicator)) { display: none; }
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-search="false"][data-tt-roles-toolbar="false"] #charListFixedTop { display: none; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #character_import_button { display: none !important; }
 /* Character Management page: Telegram contacts layout. Search leads, one flat
  * row of icon actions follows, and the native pin/hotswap chrome stays out. */
@@ -749,6 +752,7 @@ body.tt-mobile-chat-shell #rm_print_characters_block {
 body.tt-mobile-chat-shell #rm_print_characters_block :is(.character_select, .group_select) {
     display: flex; flex: 0 0 auto; position: relative; flex-direction: row; align-items: center; gap: 12px;
     min-height: 64px; margin: 0; padding: 7px 14px 7px 12px;
+    content-visibility: auto; contain-intrinsic-block-size: auto 72px;
     border: 0; border-radius: 0;
     color: var(--tt-text); background: transparent;
     backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
@@ -813,7 +817,7 @@ body.tt-mobile-chat-shell #rm_print_characters_pagination {
 body.tt-mobile-chat-shell .paginationjs { display: flex; align-items: center; width: 100%; color: var(--tt-muted); flex-wrap: nowrap; justify-content: space-between; gap: 6px; font-weight: 400; }
 body.tt-mobile-chat-shell .paginationjs-nav { font-size: 12px; font-weight: 400; white-space: nowrap; }
 body.tt-mobile-chat-shell .paginationjs-pages:not(:has(li:not(.disabled))) { display: none; }
-body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_print_characters_pagination:not(:has(.paginationjs-pages li:not(.disabled))) { display: none; }
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-paged="false"] #rm_print_characters_pagination { display: none; }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"][data-tt-roles-paged="true"] #tt-roles-fab {
     bottom: calc(54px + var(--tt-shell-tabs-height));
 }
@@ -1213,6 +1217,19 @@ body.tt-mobile-chat-shell :is(.select_chat_actions button, .renameChatButton):is
 body.tt-mobile-chat-shell dialog.popup {
     max-width: calc(100vw - 24px); max-height: calc(var(--doc-height, 100dvh) - 32px);
     padding: 20px; border-radius: 16px; animation: tt-dialog-in 160ms var(--tt-ease);
+}
+body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) {
+    width: min(calc(100vw - 24px), 520px); height: auto !important; min-height: 0 !important;
+    max-height: min(84dvh, calc(var(--doc-height, 100dvh) - 32px)); padding: 16px;
+}
+body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) .popup-body {
+    height: auto; max-height: calc(84dvh - 32px);
+}
+body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) .popup-content {
+    flex-grow: 0; margin-top: 4px; padding: 0 2px;
+}
+body.tt-mobile-chat-shell dialog.popup:not(.tt-tauritavern-panel-popup):not(.tt-fullscreen-text-viewer-popup) .popup-controls {
+    margin-top: 12px; gap: 10px;
 }
 body.tt-mobile-chat-shell dialog.popup::backdrop { background: #071b3370; backdrop-filter: none; }
 body.tt-mobile-chat-shell dialog.popup .popup-button-ok {
@@ -1731,16 +1748,28 @@ body.tt-mobile-chat-shell .tt-folder-manage {
 body.tt-mobile-chat-shell .tt-folder-manage:active { background: var(--tt-field); color: var(--tt-accent); }
 body.tt-mobile-chat-shell .tt-folder-manage svg { width: 18px; height: 18px; }
 body.tt-mobile-chat-shell #tag_view_list[data-character-groups] :is(.drag-handle, .tag_as_folder, .eye-toggle, .tag_view_color_picker, .tag_view_prune, .tag_view_backup, .tag_view_restore) { display: none; }
-body.tt-mobile-chat-shell #tag_view_list[data-character-groups] .tag_view_item {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px;
-    margin-block: 8px; border: 1px solid var(--tt-line); border-radius: 12px; background: var(--tt-field);
+body.tt-mobile-chat-shell #tag_view_list .title_restorable {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
 }
-body.tt-mobile-chat-shell #tag_view_list[data-character-groups] .tag_view_name {
-    grid-column: 1 / -1; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 10px 12px; text-align: left;
-    color: var(--tt-text); background: var(--tt-surface); border-radius: 8px; overflow-wrap: anywhere;
+body.tt-mobile-chat-shell #tag_view_list h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--tt-text); }
+body.tt-mobile-chat-shell #tag_view_list .m-b-1 { margin-bottom: 6px !important; }
+body.tt-mobile-chat-shell #tag_view_list small {
+    display: block; margin: 6px 0 8px; color: var(--tt-muted); font-size: 12px; line-height: 1.4;
 }
-body.tt-mobile-chat-shell #tag_view_list[data-character-groups] :is(button, .tag_delete) { min-height: 44px; min-width: 44px; }
-body.tt-mobile-chat-shell #tag_view_list[data-character-groups] .tag_delete { color: var(--tt-danger); }
+body.tt-mobile-chat-shell #tag_view_list small p { margin: 2px 0 0; }
+body.tt-mobile-chat-shell #tag_view_list .tag_view_item {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px 10px;
+    margin-block: 6px; border: 1px solid var(--tt-line); border-radius: 10px; background: var(--tt-field);
+}
+body.tt-mobile-chat-shell #tag_view_list .tag_view_name {
+    flex: 1 1 auto; min-width: 0; width: auto; max-width: 100%; min-height: 36px;
+    padding: 6px 10px; text-align: left; color: var(--tt-text); background: var(--tt-surface);
+    border-radius: 8px; overflow-wrap: anywhere;
+}
+body.tt-mobile-chat-shell #tag_view_list :is(button, .tag_delete) {
+    flex: 0 0 auto; min-height: 36px; min-width: 36px; padding: 0 10px;
+}
+body.tt-mobile-chat-shell #tag_view_list .tag_delete { color: var(--tt-danger); }
 body.tt-mobile-chat-shell .tt-group-members { min-width: 0; text-align: left; }
 body.tt-mobile-chat-shell .tt-group-members > input { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; }
 body.tt-mobile-chat-shell .tt-group-member-list label {
@@ -1816,7 +1845,7 @@ body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_button
     flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 4px 0; scrollbar-width: none;
 }
 body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel .rm_tag_controls > .tags {
-    flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 4px 0; scrollbar-width: none;
+    flex-wrap: wrap; overflow-x: visible; gap: 6px; padding: 4px 0;
 }
 
 /* Native User Settings drawer (#user-settings-block): mobile Telegram cleanup */
@@ -1850,9 +1879,10 @@ body.tt-mobile-chat-shell #user-settings-block [name="FontBlurChatWidthBlock"] >
     display: none !important;
 }
 
-/* Optimistic character switch loading state */
+/* Atomic chat reveal after switch */
+body.tt-mobile-chat-shell #chat { transition: opacity 120ms ease; }
 body.tt-mobile-chat-shell[data-tt-chat-loading="true"] #chat {
-    opacity: 0.45; transition: opacity 150ms ease;
+    opacity: 0; transition: none;
 }
 
 /* Hide foreign character/extension floating overlays outside chat view */
