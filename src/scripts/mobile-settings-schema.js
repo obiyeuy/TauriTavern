@@ -544,7 +544,7 @@ export function extensionSections(document) {
     const rows = list => shownRows(document, list, 'rm_extensions_block');
     const installed = [...document.querySelectorAll('#extensions_settings > .extension_container[id], #extensions_settings2 > .extension_container[id]')]
         .map(container => {
-            const title = container.querySelector('.inline-drawer-header b, h3, h4')?.textContent.trim();
+            const title = container.querySelector('.inline-drawer-header b, h3, h4')?.textContent.replace(/[\s?？]+$/g, '').trim();
             return title && { page: 'native:rm_extensions_block', anchor: container.id, label: title };
         }).filter(Boolean);
     return [
