@@ -16,7 +16,7 @@ export function installMobileChatShell({
     document, getChat, busy, closePanels, showCharacters, showHistory, showPanel,
     notify, subscribeChatChanged, requestBack, translate = text => text, settingsPages = {},
     preparePage = async () => {}, saveSettings, getCharacterGroup = () => '', clearCharacterGroup = () => {},
-    onBackdropChange = () => {},
+    onBackdropChange = () => {}, toggleFavorite = async () => {}, generation = {},
 }) {
     const body = document.body;
     const t = translate;
@@ -471,6 +471,68 @@ export function installMobileChatShell({
         setActions(true);
     }
 
+    const CORE_BODY_IDS = new Set([
+        'sheld', 'top-settings-holder', 'top-bar', 'movingDivs', 'bg1', 'bg_custom', 'bg_tabs',
+        'toast-container', 'shadow_popup', 'dialogue_popup', 'select_chat_popup', 'loading-overlay',
+        'curtain', 'world_popup', 'character_popup',
+    ]);
+    function isCoreBodyElement(el) {
+        if (!el || el.nodeType !== 1) return true;
+        const tag = el.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'TEMPLATE' || tag === 'DIALOG') return true;
+        if (el.id && (el.id.startsWith('tt-') || CORE_BODY_IDS.has(el.id))) return true;
+        return el.matches?.('.popup, .popup_outer, .tt-select-sheet, .tt-hub-panel, [name="templatesAndPopupsWrapper"]') || false;
+    }
+    function findForeignFixedOverlays() {
+        const win = document.defaultView;
+        return Array.from(body.children || []).filter(el => {
+            if (isCoreBodyElement(el)) return false;
+            if (el.style?.position === 'fixed') return true;
+            try {
+                if (win?.getComputedStyle?.(el)?.position === 'fixed') return true;
+            } catch {}
+            return Boolean(el.querySelector?.('[style*="fixed"]'));
+        });
+    }
+    function syncForeignOverlays() {
+        if (disposed) return;
+        if (view !== 'chat') {
+            for (const el of findForeignFixedOverlays()) {
+                el.dataset.ttHiddenOverlay = 'true';
+            }
+        } else {
+            for (const el of document.querySelectorAll('[data-tt-hidden-overlay="true"]')) {
+                delete el.dataset.ttHiddenOverlay;
+            }
+        }
+    }
+    const MOBILE_BUTTON_LABELS = [
+        ['#ui_preset_import_button', 'Import'],
+        ['#ui_preset_export_button', 'Export'],
+        ['#ui-preset-delete-button', 'Delete'],
+        ['#ui-preset-update-button', 'Save'],
+        ['#ui-preset-save-button', 'Save as'],
+        ['#rm_button_create', 'Create'],
+        ['#character_import_button', 'Import'],
+        ['#external_import_button', 'URL'],
+        ['#rm_button_group_chats', 'Group'],
+        ['#charListGridToggle', 'View'],
+        ['#bulkEditButton', 'Bulk'],
+        ['.rm_tag_controls .filterByFavorites', 'Favorites'],
+        ['.rm_tag_controls .filterByGroups', 'Groups'],
+        ['.rm_tag_controls .filterByFolder', 'Folders'],
+        ['.rm_tag_controls .manageTags', 'Tags'],
+        ['.rm_tag_controls .showTagList', 'Filter'],
+        ['.rm_tag_controls .clearAllFilters', 'Clear'],
+    ];
+    function syncMobileButtonLabels() {
+        for (const [selector, key] of MOBILE_BUTTON_LABELS) {
+            for (const el of document.querySelectorAll(selector)) {
+                syncAttribute(el, 'data-tt-mobile-label', t(key));
+            }
+        }
+    }
+
     function changeView(target, direction = 'forward') {
         body.dataset.ttMotion = direction;
         if (target.view !== 'roles') closeRoleSearch({ render: false });
@@ -481,6 +543,7 @@ export function installMobileChatShell({
         panelAnchor = target.anchor || '';
         panelTitle = target.title || '';
         setActions(false);
+        syncForeignOverlays();
     }
 
     function render() {
@@ -503,6 +566,7 @@ export function installMobileChatShell({
 
         syncBooleanProperty(aiPanel, 'hidden', view !== 'ai');
         syncBooleanProperty(libraryPanel, 'hidden', view !== 'library');
+        if (view === 'panel' || view === 'roles') syncMobileButtonLabels();
         syncBooleanProperty(more, 'hidden', view !== 'more');
         syncBooleanProperty(pageSection, 'hidden', view !== 'page');
         syncBooleanProperty(tabs, 'hidden', !isRoot);
@@ -515,14 +579,16 @@ export function installMobileChatShell({
 
         const routeMeta = routes.find(([route]) => route === view);
         const currentPanel = panelId.replace(/^native:/, '');
+        const effectiveTitle = (view === 'chat' && pendingChat?.title) ? pendingChat.title : chat.title;
+        const effectiveStatus = (view === 'chat' && pendingChat) ? t('Loading…') : chat.status;
         syncText(title, view === 'roles' ? getCharacterGroup() || t('Chats')
-            : view === 'chat' ? chat.title || t('Choose a character')
+            : view === 'chat' ? effectiveTitle || t('Choose a character')
                 : view === 'panel' || view === 'page' ? panelTitle : t(routeMeta ? routeMeta[1] : 'Chats'));
         // A native panel opened at one of its sections is a subpage: its parent's
         // description would mislabel it, so only the panel's own page shows one.
         const panelMeta = view === 'panel' ? panels.find(panel => t(panel.title) === panelTitle
             && (panel.id === currentPanel || panel.target === panelId)) : undefined;
-        syncText(subtitle, view === 'chat' ? chat.status
+        syncText(subtitle, view === 'chat' ? effectiveStatus
             : view === 'history' ? chat.title
                 : panelMeta ? t(panelMeta.description || '') : '');
 
@@ -540,10 +606,13 @@ export function installMobileChatShell({
         syncBooleanProperty(moreButton, 'hidden', view !== 'chat');
         syncBooleanProperty(fab, 'hidden', view !== 'roles' || searchingRoles);
 
+        const headerAvatarSrc = (view === 'chat' && pendingChat?.avatar) ? pendingChat.avatar : chat.avatar;
+        const headerImage = headerAvatarSrc ? `url(${JSON.stringify(headerAvatarSrc)})` : '';
+        const headerInitial = effectiveTitle ? [...effectiveTitle][0].toUpperCase() : 'T';
+        syncText(avatar, headerImage ? '' : headerInitial);
+        avatar.style.backgroundImage = headerImage;
         const image = chat.avatar ? `url(${JSON.stringify(chat.avatar)})` : '';
         const initial = chat.title ? [...chat.title][0].toUpperCase() : 'T';
-        syncText(avatar, image ? '' : initial);
-        avatar.style.backgroundImage = image;
         syncText(currentChat.querySelector('.tt-nav-chat-avatar'), image ? '' : initial);
         currentChat.querySelector('.tt-nav-chat-avatar').style.backgroundImage = image;
         syncText(currentChat.querySelector('strong'), chat.title || t('Choose a character'));
@@ -587,12 +656,19 @@ export function installMobileChatShell({
     }
 
     function chatActionItems() {
+        const pinned = Boolean(getChat().favorite);
         return [
+            [pinned ? 'Unpin & unfavorite' : 'Pin & favorite', 'pin', async () => { await toggleFavorite(); render(); }],
             ['New conversation', 'newChat', startNewChat],
             ['Conversation archives', 'history', () => navigate('history')],
             ...(getChat().group ? [] : [['Character profile', 'user', () => openPanel('character-card', t('Character profile'))]]),
             ['World Info', 'book', () => openPanel('WorldInfo', t('World Info'))],
             ['API Connections', 'connection', () => openPanel('rm_api_block', t('API Connections'))],
+            ['Clear floating widgets', 'close', () => {
+                const overlays = findForeignFixedOverlays();
+                for (const el of overlays) el.remove();
+                notify(overlays.length ? t('Cleared floating widgets') : t('No floating widgets found'));
+            }],
         ];
     }
 
@@ -825,7 +901,97 @@ export function installMobileChatShell({
         return false;
     }
 
+    const genStatus = document.createElement('div');
+    genStatus.id = 'tt-gen-status';
+    genStatus.className = 'tt-gen-status';
+    genStatus.setAttribute('role', 'status');
+    genStatus.setAttribute('aria-live', 'polite');
+    genStatus.hidden = true;
+    const sheldEl = document.getElementById('sheld');
+    const formSheldEl = document.getElementById('form_sheld');
+    if (sheldEl && formSheldEl && formSheldEl.parentNode === sheldEl) {
+        sheldEl.insertBefore(genStatus, formSheldEl);
+    }
+
+    let genTimer = null;
+    let genStartedAt = 0;
+    const clearGenTimer = () => {
+        if (!genTimer) return;
+        const clearInt = document.defaultView?.clearInterval || clearInterval;
+        clearInt(genTimer);
+        genTimer = null;
+    };
+    const clearGenerationStatus = () => {
+        clearGenTimer();
+        genStatus.hidden = true;
+        delete genStatus.dataset.state;
+        genStatus.replaceChildren();
+    };
+    const setGenerating = active => {
+        if (!active) {
+            clearGenTimer();
+            if (genStatus.dataset.state === 'generating') clearGenerationStatus();
+            return;
+        }
+        clearGenTimer();
+        genStartedAt = Date.now();
+        genStatus.dataset.state = 'generating';
+        genStatus.hidden = false;
+        genStatus.innerHTML = `<div class="tt-gen-status-row"><span class="tt-gen-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="tt-gen-status-text"></span><span class="tt-gen-status-time">0s</span><button type="button" class="tt-gen-btn tt-gen-btn-stop"></button></div>`;
+        genStatus.querySelector('.tt-gen-status-text').textContent = t('Generating reply…');
+        const timeEl = genStatus.querySelector('.tt-gen-status-time');
+        const stopBtn = genStatus.querySelector('.tt-gen-btn-stop');
+        stopBtn.textContent = t('Stop');
+        stopBtn.addEventListener('click', () => generation?.stop?.());
+        const setInt = document.defaultView?.setInterval || setInterval;
+        genTimer = setInt(() => {
+            const elapsed = Math.max(0, Math.floor((Date.now() - genStartedAt) / 1000));
+            syncText(timeEl, `${elapsed}s`);
+        }, 1000);
+    };
+    const showGenerationError = ({ message: reason, type = 'normal', partial = false } = {}) => {
+        clearGenTimer();
+        genStatus.dataset.state = 'failed';
+        genStatus.hidden = false;
+        genStatus.innerHTML = `<div class="tt-gen-status-head"><strong class="tt-gen-status-title"></strong></div><div class="tt-gen-status-reason"></div><div class="tt-gen-status-actions"></div>`;
+        genStatus.querySelector('.tt-gen-status-title').textContent = partial ? t('Generation interrupted') : t('Generation failed');
+        genStatus.querySelector('.tt-gen-status-reason').textContent = String(reason || t('Generation failed')).trim();
+        const actionsRow = genStatus.querySelector('.tt-gen-status-actions');
+        const addAction = (label, primary, handler) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = primary ? 'tt-gen-btn tt-gen-btn-primary' : 'tt-gen-btn';
+            btn.textContent = label;
+            btn.addEventListener('click', () => {
+                clearGenerationStatus();
+                handler?.();
+            });
+            actionsRow.append(btn);
+        };
+        if (partial) {
+            addAction(t('Continue'), true, () => generation?.continueGen?.());
+            addAction(t('Regenerate'), false, () => generation?.regenerate?.());
+        } else {
+            addAction(t('Retry'), true, () => generation?.retry?.(type));
+        }
+        addAction(t('Dismiss'), false, null);
+    };
+
+    let chatLoadingTimer = null;
+    let pendingChat = null;
+    const clearChatLoading = () => {
+        if (chatLoadingTimer) {
+            const clearTm = document.defaultView?.clearTimeout || clearTimeout;
+            clearTm(chatLoadingTimer);
+            chatLoadingTimer = null;
+        }
+        pendingChat = null;
+        delete body.dataset.ttChatLoading;
+    };
+
     function chatChanged() {
+        clearChatLoading();
+        clearGenerationStatus();
         if (view === 'roles' || view === 'history') void present({ view: 'chat' });
         else render();
     }
@@ -953,6 +1119,117 @@ export function installMobileChatShell({
         searchInput.focus({ preventScroll: true });
     });
     retryButton.addEventListener('click', () => void retry?.());
+
+    function openRowActionSheet(row) {
+        const name = row.querySelector('.ch_name')?.textContent?.trim() || t('Chats');
+        const isFav = row.classList.contains('is_fav');
+        const chId = row.dataset.chid !== undefined ? Number(row.dataset.chid) : undefined;
+        const groupId = row.dataset.grid || undefined;
+        selectSheetTitle.textContent = name;
+        selectSheetBody.replaceChildren();
+        const list = document.createElement('div');
+        list.className = 'tt-sp-options';
+        const items = [
+            [isFav ? 'Unpin & unfavorite' : 'Pin & favorite', async () => {
+                closeSelectSheet();
+                await toggleFavorite({ chId, groupId });
+            }],
+            ['Open chat', () => {
+                closeSelectSheet();
+                row.click();
+            }],
+            ['Manage groups', () => {
+                closeSelectSheet();
+                document.querySelector('#tt-character-groups .tt-folder-manage')?.click();
+            }],
+        ];
+        for (const [label, handler] of items) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tt-sp-option';
+            const span = document.createElement('span');
+            span.textContent = t(label);
+            btn.append(span);
+            btn.addEventListener('click', () => void handler());
+            list.append(btn);
+        }
+        selectSheetBody.append(list);
+        selectSheetOrigin = row;
+        selectSheet.hidden = false;
+        (list.firstElementChild || selectSheetDialog).focus?.({ preventScroll: true });
+    }
+
+    let longPressTimer = null;
+    let longPressStart = null;
+    let suppressNextRowClick = false;
+    const clearLongPress = () => {
+        if (longPressTimer !== null) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+        }
+        longPressStart = null;
+    };
+    const rowFromTarget = target => (view === 'roles'
+        ? target?.closest?.('#rm_print_characters_block :is(.character_select, .group_select)')
+        : null);
+    const onRowTouchStart = event => {
+        const row = rowFromTarget(event.target);
+        if (!row || event.touches?.length !== 1) return;
+        const touch = event.touches[0];
+        clearLongPress();
+        longPressStart = { x: touch.clientX, y: touch.clientY };
+        longPressTimer = setTimeout(() => {
+            longPressTimer = null;
+            longPressStart = null;
+            suppressNextRowClick = true;
+            openRowActionSheet(row);
+        }, 450);
+    };
+    const onRowTouchMove = event => {
+        if (!longPressStart || !event.touches?.length) return;
+        const touch = event.touches[0];
+        if (Math.hypot(touch.clientX - longPressStart.x, touch.clientY - longPressStart.y) > 10) {
+            clearLongPress();
+        }
+    };
+    const onRowTouchEnd = () => clearLongPress();
+    const onRowClickSuppress = event => {
+        if (suppressNextRowClick) {
+            suppressNextRowClick = false;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        const row = rowFromTarget(event.target);
+        if (row && view === 'roles' && !busy()) {
+            const rowName = row.querySelector('.ch_name')?.textContent?.trim() || '';
+            const rowAvatar = row.querySelector('.avatar img')?.getAttribute('src') || '';
+            pendingChat = { title: rowName, avatar: rowAvatar };
+            body.dataset.ttChatLoading = 'true';
+            const setTm = document.defaultView?.setTimeout || setTimeout;
+            const clearTm = document.defaultView?.clearTimeout || clearTimeout;
+            if (chatLoadingTimer) clearTm(chatLoadingTimer);
+            chatLoadingTimer = setTm(clearChatLoading, 6000);
+            void present({ view: 'chat' });
+        }
+    };
+    const onRowContextMenu = event => {
+        if (rowFromTarget(event.target)) event.preventDefault();
+    };
+    document.addEventListener('touchstart', onRowTouchStart, { passive: true, capture: true });
+    document.addEventListener('touchmove', onRowTouchMove, { passive: true, capture: true });
+    document.addEventListener('touchend', onRowTouchEnd, { passive: true, capture: true });
+    document.addEventListener('touchcancel', onRowTouchEnd, { passive: true, capture: true });
+    document.addEventListener('click', onRowClickSuppress, true);
+    document.addEventListener('contextmenu', onRowContextMenu, true);
+
+    const bodyOverlayObserver = document.defaultView?.MutationObserver
+        ? new document.defaultView.MutationObserver(() => {
+            if (!disposed && view !== 'chat') syncForeignOverlays();
+        })
+        : null;
+    bodyOverlayObserver?.observe(body, { childList: true });
+
     const unsubscribe = subscribeChatChanged(chatChanged);
     renderTheme();
     render();
@@ -960,6 +1237,7 @@ export function installMobileChatShell({
 
     return {
         ready, navigate, openPanel, back, refresh: render, chatChanged, setTheme,
+        setGenerating, showGenerationError, clearGenerationStatus,
         panelClosed() {
             if (view === 'roles') void present({ view: 'roles' }, { history: 'replace' });
             else if (view === 'history' || view === 'panel') back();
@@ -969,11 +1247,28 @@ export function installMobileChatShell({
             operation++;
             controller?.abort();
             unsubscribe();
+            clearChatLoading();
+            clearGenerationStatus();
+            genStatus.remove();
+            bodyOverlayObserver?.disconnect();
+            for (const el of document.querySelectorAll('[data-tt-hidden-overlay="true"]')) {
+                delete el.dataset.ttHiddenOverlay;
+            }
+            for (const el of document.querySelectorAll('[data-tt-mobile-label]')) {
+                el.removeAttribute('data-tt-mobile-label');
+            }
             closePanels();
             document.removeEventListener('keydown', onKeyDown, true);
             document.removeEventListener('mousedown', onSelectMouseDown, true);
             document.removeEventListener('click', onSelectClick, true);
             document.removeEventListener('keydown', onSelectKeyDown, true);
+            clearLongPress();
+            document.removeEventListener('touchstart', onRowTouchStart, true);
+            document.removeEventListener('touchmove', onRowTouchMove, true);
+            document.removeEventListener('touchend', onRowTouchEnd, true);
+            document.removeEventListener('touchcancel', onRowTouchEnd, true);
+            document.removeEventListener('click', onRowClickSuppress, true);
+            document.removeEventListener('contextmenu', onRowContextMenu, true);
             selectSheet.remove();
             header.remove();
             tabs.remove();

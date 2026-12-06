@@ -2,6 +2,7 @@ import { eventSource, event_types } from './events.js';
 import { isMobileHost } from './util/host-identity.js';
 import {
     characters,
+    this_chid,
     getCurrentChatDetails,
     flushPendingSettingsSave,
     isChatSaving,
@@ -11,7 +12,12 @@ import {
     select_rm_characters,
     selectRightMenuWithAnimation,
     closeMessageActions,
+    setCharacterFavorite,
+    Generate,
+    stopGeneration,
 } from '../script.js';
+import { groups, selected_group, editGroup } from './group-chats.js';
+import { favsToHotswap } from './RossAscends-mods.js';
 import { flushPendingSecretWrites } from './secrets.js';
 import { getPresetApplicationPromise, validateVertexAIServiceAccount } from './openai.js';
 import { isTopLevelDrawerOpen, setInlineDrawerOpen, setTopLevelDrawerOpen, subscribeDrawerState } from './drawers.js';
@@ -19,7 +25,7 @@ import { installMobileChatShell } from './mobile-chat-shell.js';
 import { installMessageSheetDismiss } from './mobile-message-actions.js';
 import { mobileSettingsPages } from './mobile-settings-schema.js';
 import { translate } from './i18n.js';
-import { getOpenBogusFolders, selectCharacterGroup } from './tags.js';
+import { getOpenBogusFolders, isFavoriteFilterSelected, selectCharacterGroup } from './tags.js';
 import { pushBackNavigationHandler } from '../tauri/main/services/back-navigation/back-handler-stack.js';
 import { handleBackNavigation } from '../tauri/main/back-navigation.js';
 import { applyWindowBackdrop } from './window-backdrop.js';
@@ -168,12 +174,41 @@ async function preparePage(panelId) {
     }
 }
 
+function isCurrentFavorite() {
+    if (selected_group) {
+        return Boolean(groups.find(g => g.id === selected_group)?.fav);
+    }
+    const ch = this_chid !== undefined ? characters[this_chid] : undefined;
+    return Boolean(ch && (ch.fav === true || ch.fav === 'true'));
+}
+
+async function toggleFavoriteEntity({ chId, groupId } = {}) {
+    const targetGroupId = groupId ?? (chId === undefined ? selected_group : undefined);
+    if (targetGroupId) {
+        const group = groups.find(g => g.id == targetGroupId);
+        if (!group) return false;
+        group.fav = !Boolean(group.fav);
+        await editGroup(group.id, false, false);
+        favsToHotswap();
+    } else {
+        const targetChId = chId ?? this_chid;
+        const character = targetChId !== undefined ? characters[targetChId] : undefined;
+        if (!character) return false;
+        const nextFav = !(character.fav === true || character.fav === 'true');
+        await setCharacterFavorite(character, nextFav);
+    }
+    rolesDirty = true;
+    await select_rm_characters({ preservePage: true });
+    return true;
+}
+
 function currentChat() {
     const details = getCurrentChatDetails();
     return {
         title: details.characterName || details.sessionName || '',
         avatar: details.avatarImgURL || '',
         group: Boolean(details.group),
+        favorite: isCurrentFavorite(),
         connected: online_status !== 'no_connection',
         status: isGenerating() ? translate('Generating reply…') : online_status === 'no_connection'
             ? translate('Connect to start chatting') : translate('Ready to chat'),
@@ -199,9 +234,19 @@ export function installMobileChatShellRuntime() {
         showCharacters,
         showHistory,
         showPanel,
-        getCharacterGroup: () => getOpenBogusFolders().map(group => group.name).join(' + '),
+        getCharacterGroup: () => (isFavoriteFilterSelected()
+            ? translate('Favorites')
+            : getOpenBogusFolders().map(group => group.name).join(' + ')),
         clearCharacterGroup: () => selectCharacterGroup(),
+        toggleFavorite: toggleFavoriteEntity,
         onBackdropChange: () => applyWindowBackdrop(),
+        toggleFavorite: toggleFavoriteEntity,
+        generation: {
+            stop: () => stopGeneration(),
+            retry: type => void Generate(type === 'swipe' ? 'swipe' : 'normal'),
+            continueGen: () => void Generate('continue'),
+            regenerate: () => void Generate('regenerate'),
+        },
         notify: text => toastr.info(text),
         requestBack: handleBackNavigation,
         settingsPages: mobileSettingsPages,
@@ -266,6 +311,15 @@ export function installMobileChatShellRuntime() {
         event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED, event_types.CHARACTER_EDITED,
         event_types.CHARACTER_PAGE_LOADED].filter(Boolean);
     for (const event of refreshEvents) eventSource.on(event, shell.refresh);
+    const onGenStarted = type => { if (type !== 'quiet') shell.setGenerating(true); };
+    const onGenStopped = () => shell.setGenerating(false);
+    const onGenFailed = detail => shell.showGenerationError(detail);
+    const onMessageSent = () => shell.clearGenerationStatus();
+    eventSource.on(event_types.GENERATION_STARTED, onGenStarted);
+    eventSource.on(event_types.GENERATION_ENDED, onGenStopped);
+    eventSource.on(event_types.GENERATION_STOPPED, onGenStopped);
+    if (event_types.GENERATION_FAILED) eventSource.on(event_types.GENERATION_FAILED, onGenFailed);
+    if (event_types.MESSAGE_SENT) eventSource.on(event_types.MESSAGE_SENT, onMessageSent);
     const subscriptions = Array.from(document.querySelectorAll('#top-settings-holder > .drawer > .drawer-content'),
         panel => subscribeDrawerState(panel, () => {
             if (!closingPanels && !isTopLevelDrawerOpen(panel)) shell.panelClosed();
@@ -282,6 +336,11 @@ export function installMobileChatShellRuntime() {
         document.removeEventListener('tt-chat-history-state-change', historyChanged);
         for (const event of roleMutationEvents) eventSource.removeListener(event, markRolesDirty);
         for (const event of refreshEvents) eventSource.removeListener(event, shell.refresh);
+        eventSource.removeListener(event_types.GENERATION_STARTED, onGenStarted);
+        eventSource.removeListener(event_types.GENERATION_ENDED, onGenStopped);
+        eventSource.removeListener(event_types.GENERATION_STOPPED, onGenStopped);
+        if (event_types.GENERATION_FAILED) eventSource.removeListener(event_types.GENERATION_FAILED, onGenFailed);
+        if (event_types.MESSAGE_SENT) eventSource.removeListener(event_types.MESSAGE_SENT, onMessageSent);
         document.removeEventListener('tt-mobile-chat-more-request', openMobileMore);
         document.removeEventListener('tt-mobile-chat-panel-request', openMobilePanel);
         document.removeEventListener('tt-mobile-chat-history-request', openMobileHistory);

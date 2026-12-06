@@ -1517,10 +1517,24 @@ function toggleTagThreeState(element, { stateOverride = undefined, simulateClick
     return states[targetStateIndex];
 }
 
+const FAVORITES_GROUP_ID = '__favorites__';
+
+export function isFavoriteFilterSelected() {
+    return entitiesFilter.getFilterData(FILTER_TYPES.FAV) === FILTER_STATES.SELECTED;
+}
+
 export function selectCharacterGroup(tagId = '') {
+    if (tagId === FAVORITES_GROUP_ID) {
+        for (const tag of tags.filter(isBogusFolder)) {
+            setTagFilterState(entitiesFilter, tag, FILTER_STATES.UNDEFINED);
+        }
+        entitiesFilter.setFilterData(FILTER_TYPES.FAV, FILTER_STATES.SELECTED);
+        return;
+    }
     if (tagId && !tags.some(tag => tag.id === tagId && isBogusFolder(tag))) {
         throw new Error(`Character group not found: ${tagId}`);
     }
+    entitiesFilter.setFilterData(FILTER_TYPES.FAV, FILTER_STATES.UNDEFINED);
     for (const tag of tags.filter(isBogusFolder)) {
         setTagFilterState(entitiesFilter, tag, tag.id === tagId ? FILTER_STATES.SELECTED : FILTER_STATES.UNDEFINED);
     }
@@ -1555,14 +1569,23 @@ function renderCharacterGroupSelector() {
     const select = bar.querySelector('select');
     const tablist = bar.querySelector('.tt-folder-tabs');
     const counts = new Map();
+    let favCount = 0;
     for (const character of characters) {
+        if (character.fav === true || character.fav === 'true') favCount += 1;
         for (const tagId of tag_map[character.avatar] || []) counts.set(tagId, (counts.get(tagId) || 0) + 1);
+    }
+    for (const group of groups) {
+        if (group.fav === true || group.fav === 'true') favCount += 1;
     }
     const folders = tags.filter(isBogusFolder).sort(compareTagsForSort);
     const options = [new Option(t`All characters`, '')];
+    if (favCount > 0 || isFavoriteFilterSelected()) {
+        options.push(new Option(`${t`Favorites`} (${favCount})`, FAVORITES_GROUP_ID));
+    }
     for (const tag of folders) {
         options.push(new Option(`${tag.name} (${counts.get(tag.id) || 0})`, tag.id));
     }
+    const favActive = isFavoriteFilterSelected();
     const selected = entitiesFilter.getFilterData(FILTER_TYPES.TAG).selected
         .filter(id => tags.some(tag => tag.id === id && isBogusFolder(tag)));
     if (selected.length > 1) {
@@ -1571,9 +1594,9 @@ function renderCharacterGroupSelector() {
         options.push(multiple);
     }
     select.replaceChildren(...options);
-    const activeId = selected.length > 1 ? 'multiple' : selected[0] || '';
+    const activeId = favActive ? FAVORITES_GROUP_ID : (selected.length > 1 ? 'multiple' : selected[0] || '');
     select.value = activeId;
-    bar.dataset.ttEmpty = String(folders.length === 0);
+    bar.dataset.ttEmpty = String(folders.length === 0 && favCount === 0 && !favActive);
 
     const tabs = [];
     const makeTab = (label, id, count = null) => {
@@ -1593,6 +1616,9 @@ function renderCharacterGroupSelector() {
         return btn;
     };
     tabs.push(makeTab(t`All`, ''));
+    if (favCount > 0 || favActive) {
+        tabs.push(makeTab(t`Favorites`, FAVORITES_GROUP_ID, favCount));
+    }
     for (const tag of folders) {
         tabs.push(makeTab(tag.name, tag.id, counts.get(tag.id) || 0));
     }
