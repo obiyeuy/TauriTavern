@@ -926,6 +926,197 @@ test('移动端语言行与原生单选 select 通过 Bottom Sheet 选择且支�
     assert.equal(sheet.hidden, true);
 });
 
+test('聊天菜单支持置顶并收藏且随当前收藏状态切换文案', async () => {
+    const f = await fixture();
+    const { document } = f;
+    let favorite = false;
+    let toggled = 0;
+    f.shell.dispose();
+    const shell = installMobileChatShell({
+        document,
+        getChat: () => ({ title: '小汐', status: '在线', favorite }),
+        busy: () => '',
+        closePanels() {},
+        showCharacters: async () => {},
+        showHistory: async () => {},
+        showPanel: async () => {},
+        notify() {},
+        subscribeChatChanged: () => () => {},
+        toggleFavorite: async () => {
+            toggled += 1;
+            favorite = !favorite;
+        },
+    });
+    await shell.ready;
+    await shell.navigate('chat');
+    document.querySelector('#tt-chat-more').click();
+    const firstAction = document.querySelector('#tt-chat-actions button');
+    assert.equal(firstAction.textContent, 'Pin & favorite');
+    await firstAction.click();
+    assert.equal(toggled, 1);
+    assert.equal(favorite, true);
+
+    document.querySelector('#tt-chat-more').click();
+    assert.equal(document.querySelector('#tt-chat-actions button').textContent, 'Unpin & unfavorite');
+    shell.dispose();
+});
+
+test('生成状态栏清晰区分生成中与失败重试，并在切换会话时自动清理', async () => {
+    const f = await fixture();
+    const { document } = f;
+    f.shell.dispose();
+    if (!document.getElementById('form_sheld')) {
+        const formSheld = document.createElement('div');
+        formSheld.id = 'form_sheld';
+        document.getElementById('sheld').append(formSheld);
+    }
+    const calls = [];
+    const shell = installMobileChatShell({
+        document,
+        getChat: () => ({ title: '小汐', status: '在线', favorite: false }),
+        busy: () => '',
+        closePanels() {},
+        showCharacters: async () => {},
+        showHistory: async () => {},
+        showPanel: async () => {},
+        notify() {},
+        subscribeChatChanged: () => () => {},
+        generation: {
+            stop: () => calls.push('stop'),
+            retry: type => calls.push(`retry:${type}`),
+            continueGen: () => calls.push('continue'),
+            regenerate: () => calls.push('regenerate'),
+        },
+    });
+    await shell.ready;
+    await shell.navigate('chat');
+
+    const statusEl = document.getElementById('tt-gen-status');
+    assert.ok(statusEl);
+    assert.equal(statusEl.hidden, true);
+
+    shell.setGenerating(true);
+    assert.equal(statusEl.hidden, false);
+    assert.equal(statusEl.dataset.state, 'generating');
+    statusEl.querySelector('.tt-gen-btn-stop').click();
+    assert.deepEqual(calls, ['stop']);
+
+    shell.setGenerating(false);
+    assert.equal(statusEl.hidden, true);
+
+    shell.showGenerationError({ message: 'HTTP 429 rate limit', type: 'normal', partial: false });
+    assert.equal(statusEl.hidden, false);
+    assert.equal(statusEl.dataset.state, 'failed');
+    assert.match(statusEl.textContent, /HTTP 429 rate limit/);
+    const buttons = [...statusEl.querySelectorAll('button')];
+    assert.deepEqual(buttons.map(btn => btn.textContent), ['Retry', 'Dismiss']);
+    buttons[0].click();
+    assert.deepEqual(calls, ['stop', 'retry:normal']);
+    assert.equal(statusEl.hidden, true);
+
+    shell.showGenerationError({ message: 'Stream interrupted', type: 'normal', partial: true });
+    assert.deepEqual([...statusEl.querySelectorAll('button')].map(btn => btn.textContent), ['Continue', 'Regenerate', 'Dismiss']);
+    shell.chatChanged();
+    assert.equal(statusEl.hidden, true);
+
+    shell.dispose();
+    assert.equal(document.getElementById('tt-gen-status'), null);
+});
+
+test('原生图标按钮自动附加中文标签且第三方全局悬浮窗仅在聊天视图显示并支持清理', async () => {
+    const f = await fixture();
+    const { document } = f;
+    f.shell.dispose();
+
+    const importBtn = document.createElement('button');
+    importBtn.id = 'ui_preset_import_button';
+    const createBtn = document.createElement('button');
+    createBtn.id = 'rm_button_create';
+    const foreignWidget = document.createElement('div');
+    foreignWidget.id = 'third_party_phone_widget';
+    foreignWidget.style.position = 'fixed';
+    document.body.append(importBtn, createBtn, foreignWidget);
+
+    const notes = [];
+    const shell = installMobileChatShell({
+        document,
+        getChat: () => ({ title: '小汐', status: '在线', favorite: false }),
+        busy: () => '',
+        closePanels() {},
+        showCharacters: async () => {},
+        showHistory: async () => {},
+        showPanel: async () => {},
+        notify: text => notes.push(text),
+        subscribeChatChanged: () => () => {},
+    });
+    await shell.ready;
+
+    assert.equal(importBtn.getAttribute('data-tt-mobile-label'), 'Import');
+    assert.equal(createBtn.getAttribute('data-tt-mobile-label'), 'Create');
+    assert.equal(foreignWidget.dataset.ttHiddenOverlay, 'true');
+
+    await shell.navigate('chat');
+    assert.equal(foreignWidget.dataset.ttHiddenOverlay, undefined);
+
+    document.querySelector('#tt-chat-more').click();
+    const clearBtn = [...document.querySelectorAll('#tt-chat-actions button')]
+        .find(btn => btn.textContent === 'Clear floating widgets');
+    assert.ok(clearBtn);
+    clearBtn.click();
+    assert.equal(document.getElementById('third_party_phone_widget'), null);
+    assert.deepEqual(notes, ['Cleared floating widgets']);
+
+    shell.dispose();
+    assert.equal(importBtn.hasAttribute('data-tt-mobile-label'), false);
+    assert.equal(createBtn.hasAttribute('data-tt-mobile-label'), false);
+});
+
+test('点击角色行立即乐观切入聊天顶栏，不回闪旧角色名并在数据就绪后清除加载态', async () => {
+    const f = await fixture();
+    const { document } = f;
+    f.shell.dispose();
+
+    let list = document.getElementById('rm_print_characters_block');
+    if (!list) {
+        list = document.createElement('div');
+        list.id = 'rm_print_characters_block';
+        document.body.append(list);
+    }
+    const row = document.createElement('div');
+    row.className = 'character_select';
+    row.dataset.chid = '9';
+    row.innerHTML = '<div class="avatar"><img src="/chars/new.png"></div><div class="ch_name">新角色</div>';
+    list.append(row);
+
+    let currentTitle = '旧角色';
+    let onChanged;
+    const shell = installMobileChatShell({
+        document,
+        getChat: () => ({ title: currentTitle, status: '在线', avatar: '/chars/old.png' }),
+        busy: () => '',
+        closePanels() {},
+        showCharacters: async () => {},
+        showHistory: async () => {},
+        showPanel: async () => {},
+        notify() {},
+        subscribeChatChanged: cb => { onChanged = cb; return () => {}; },
+    });
+    await shell.ready;
+
+    row.click();
+    await Promise.resolve();
+    assert.equal(document.body.dataset.ttChatView, 'chat');
+    assert.equal(document.body.dataset.ttChatLoading, 'true');
+    assert.equal(document.getElementById('tt-chat-title').textContent, '新角色');
+
+    currentTitle = '新角色';
+    onChanged();
+    assert.equal(document.body.dataset.ttChatLoading, undefined);
+    assert.equal(document.getElementById('tt-chat-title').textContent, '新角色');
+
+    shell.dispose();
+});
+
 test('释放界面后恢复原生导航，不遗留订阅或重复节点', async () => {
     const f = await fixture();
     f.shell.dispose();

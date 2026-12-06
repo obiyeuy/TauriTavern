@@ -1542,8 +1542,7 @@ export async function selectCharacterById(id, { switchMenu = true, chatFile } = 
 
     if (selected_group || String(this_chid) !== String(id) || chatFile !== undefined) {
         if (!is_send_press) {
-            const persistedChats = chatFile === undefined ? await getPersistedCharacterChats(avatar) : [];
-            const allowNewChat = chatFile === undefined && persistedChats.length === 0;
+            const persistedChatsPromise = chatFile === undefined ? getPersistedCharacterChats(avatar) : Promise.resolve([]);
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
@@ -1554,7 +1553,11 @@ export async function selectCharacterById(id, { switchMenu = true, chatFile } = 
             setCharacterId(id);
             chat_metadata = {};
 
-            await unshallowCharacter(id);
+            const [persistedChats] = await Promise.all([
+                persistedChatsPromise,
+                unshallowCharacter(id),
+            ]);
+            const allowNewChat = chatFile === undefined && persistedChats.length === 0;
             if (selected_group || String(this_chid) !== String(id)) {
                 return;
             }
@@ -1568,7 +1571,7 @@ export async function selectCharacterById(id, { switchMenu = true, chatFile } = 
                 return;
             }
             if (chatFile !== undefined || targetChat !== previousChat) {
-                await updateRemoteChatName(characters.findIndex(character => character.avatar === avatar), targetChat).catch(error => {
+                void updateRemoteChatName(characters.findIndex(character => character.avatar === avatar), targetChat).catch(error => {
                     console.error('Chat opened, but its current-chat record could not be saved:', error);
                     toastr.warning(error.message, t`Chat opened, but the character's current chat could not be saved.`);
                 });
@@ -4740,7 +4743,32 @@ class StreamingProcessor {
             // in the case of a self-inflicted abort, we have already cleaned up
             if (!this.isFinished) {
                 console.error(err);
-                await this.onErrorStreaming();
+                const hasContent = Boolean(
+                    (typeof this.result === 'string' && this.result.trim())
+                    || (typeof this.reasoningHandler?.reasoning === 'string' && this.reasoningHandler.reasoning.trim()),
+                );
+                const isUserAborted = Boolean(this.abortController?.signal?.aborted) || isGenerationAbortError(err);
+                if (!hasContent) {
+                    this.abortController.abort();
+                    this.isStopped = true;
+                    this.markUIGenStopped();
+                    if (this.type === 'swipe' && this.messageId >= 0 && chat[this.messageId]?.swipes?.length > 1
+                        && chat[this.messageId].swipe_id === chat[this.messageId].swipes.length - 1) {
+                        await deleteMessage(this.messageId, chat[this.messageId].swipe_id);
+                    } else if (this.type !== 'impersonate' && this.type !== 'continue'
+                        && this.messageId >= 0 && this.messageId === chat.length - 1) {
+                        await deleteMessage(this.messageId);
+                    }
+                } else {
+                    await this.onErrorStreaming();
+                }
+                if (!isUserAborted && this.type !== 'quiet') {
+                    await eventSource.emit(event_types.GENERATION_FAILED, {
+                        type: this.type,
+                        message: extractGenerationErrorMessage(err),
+                        partial: hasContent,
+                    });
+                }
             }
             return this.result;
         }
@@ -4748,6 +4776,20 @@ class StreamingProcessor {
         this.isFinished = true;
         return this.result;
     }
+}
+
+function extractGenerationErrorMessage(exception) {
+    const raw = exception?.error?.message
+        || exception?.response
+        || exception?.message
+        || (typeof exception === 'string' ? exception : '');
+    return String(raw || t`Generation failed`).trim();
+}
+
+function isGenerationAbortError(exception) {
+    return exception?.name === 'AbortError'
+        || exception?.code === 'ERR_CANCELED'
+        || Boolean(abortController?.signal?.aborted);
 }
 
 /**
@@ -6504,6 +6546,13 @@ async function GenerateInternal(type, { automatic_trigger, force_name2, quiet_pr
             if (data?.response) {
                 toastr.error(data.response, t`API Error`, { preventDuplicates: true });
             }
+            if (type !== 'quiet') {
+                void eventSource.emit(event_types.GENERATION_FAILED, {
+                    type,
+                    message: extractGenerationErrorMessage(data),
+                    partial: false,
+                });
+            }
             throw new Error(data?.response);
         }
 
@@ -6665,6 +6714,13 @@ async function GenerateInternal(type, { automatic_trigger, force_name2, quiet_pr
         unblockGeneration(type);
         console.log(exception);
         streamingProcessor = null;
+        if (type !== 'quiet' && !isGenerationAbortError(exception)) {
+            void eventSource.emit(event_types.GENERATION_FAILED, {
+                type,
+                message: extractGenerationErrorMessage(exception),
+                partial: false,
+            });
+        }
         throw exception;
     }
 }
@@ -10625,6 +10681,27 @@ function updateFavButtonState(state) {
     $('#fav_checkbox').prop('checked', state);
     $('#favorite_button').toggleClass('fav_on', state).attr('aria-pressed', String(state));
     $('#favorite_button').toggleClass('fav_off', !state);
+}
+
+/**
+ * Persists a character's favorite (pinned) state via merge-attributes and refreshes lists.
+ * @param {object} character Character entry from `characters`
+ * @param {boolean} state Target favorite state
+ */
+export async function setCharacterFavorite(character, state) {
+    if (!character?.avatar) return;
+    const fav = Boolean(state);
+    const response = await fetch('/api/characters/merge-attributes', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar: character.avatar, fav }),
+    });
+    await requireOkResponse(response, 'Update favorite');
+    character.fav = fav;
+    if (this_chid !== undefined && characters[this_chid] === character) {
+        updateFavButtonState(fav);
+    }
+    favsToHotswap();
 }
 
 export async function setCharacterSettingsOverrides() {
