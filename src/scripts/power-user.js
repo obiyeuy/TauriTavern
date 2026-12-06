@@ -2618,6 +2618,12 @@ export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
             return (aScore - bScore);
         }
 
+        if (isMobileHost()) {
+            const aFav = a.item?.fav === true || a.item?.fav === 'true';
+            const bFav = b.item?.fav === true || b.item?.fav === 'true';
+            if (aFav !== bFav) return aFav ? -1 : 1;
+        }
+
         return sortFunc(a.item, b.item);
     });
 }

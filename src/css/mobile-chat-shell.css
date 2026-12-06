@@ -323,7 +323,10 @@ body.tt-mobile-chat-shell #tt-chat-actions {
 }
 body.tt-mobile-chat-shell #tt-chat-actions[data-tt-anchor="fab"] {
     top: auto; right: max(16px, var(--tt-inset-right, 0px));
-    bottom: calc(80px + var(--tt-shell-tabs-height)); transform-origin: bottom right;
+    bottom: calc(84px + var(--tt-shell-tabs-height)); transform-origin: bottom right;
+}
+body.tt-mobile-chat-shell[data-tt-roles-paged="true"] #tt-chat-actions[data-tt-anchor="fab"] {
+    bottom: calc(122px + var(--tt-shell-tabs-height));
 }
 body.tt-mobile-chat-shell #tt-chat-actions[hidden] { display: none; }
 body.tt-mobile-chat-shell #tt-chat-actions button {
@@ -373,7 +376,7 @@ body.tt-mobile-chat-shell #chat :is(.swipe_left, .swipe_right, .swipes-counter) 
 body.tt-mobile-chat-shell #chat .mes_block {
     position: relative; grid-column: 1 / -1; grid-row: 1;
     width: fit-content; min-width: 96px; max-width: min(94%, 740px);
-    margin: 0 auto 0 4px; padding: 7px 10px 6px; color: var(--tt-text); overflow: visible;
+    margin: 0 auto 0 4px; padding: 7px 10px 7px; color: var(--tt-text); overflow: visible;
     background: var(--tt-incoming); border: 0; border-radius: 14px 14px 14px 4px; box-shadow: var(--tt-shadow);
 }
 body.tt-mobile-chat-shell #chat .mes[is_user="true"] .mes_block {
@@ -406,7 +409,7 @@ body.tt-mobile-chat-shell #chat .mes_text p:last-child { margin-bottom: 0; }
  * as wide as time + action trigger ends the text and wraps only when needed. */
 body.tt-mobile-chat-shell #chat .mes_text > p:last-child { display: inline; }
 body.tt-mobile-chat-shell #chat .mes_text::after {
-    content: ""; display: inline-block; width: 74px; height: 15px; vertical-align: bottom; pointer-events: none;
+    content: ""; display: inline-block; width: 84px; height: 22px; vertical-align: bottom; pointer-events: none;
 }
 body.tt-mobile-chat-shell #chat .mes_text em { color: var(--tt-muted); }
 body.tt-mobile-chat-shell #chat .mes_text q { color: var(--tt-accent); }
@@ -513,8 +516,8 @@ body.tt-mobile-chat-shell #chat .extraMesButtons :is(.swipe_left, .swipeRightBlo
 body.tt-mobile-chat-shell #chat .extraMesButtons :is(.swipe_left, .swipe_right, .swipes-counter) {
     color: var(--tt-accent); background: var(--tt-field); border-radius: 10px;
 }
-body.tt-mobile-chat-shell #chat .extraMesButtons .swipeRightBlock { gap: 8px; }
-body.tt-mobile-chat-shell #chat .mes_edit_buttons { flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+body.tt-mobile-chat-shell #chat .extraMesButtons .swipeRightBlock { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; }
+body.tt-mobile-chat-shell #chat .mes_edit_buttons { flex-wrap: wrap; gap: 8px; margin-top: 8px; padding-bottom: 18px; }
 body.tt-mobile-chat-shell #chat .mes_edit_buttons .menu_button { min-width: 44px; min-height: 44px; color: var(--tt-accent); background: var(--tt-field); border: 0; border-radius: 8px; }
 body.tt-mobile-chat-shell #chat textarea.edit_textarea {
     width: 100%; max-width: 100%; box-sizing: border-box;
@@ -738,16 +741,18 @@ body.tt-mobile-chat-shell .rm_tag_controls .tag:is([data-toggle-state="SELECTED"
     color: var(--tt-accent) !important; background: var(--tt-accent-soft) !important;
 }
 body.tt-mobile-chat-shell .rm_tag_controls .tag[data-toggle-state="EXCLUDED"] { text-decoration: line-through; color: var(--tt-danger) !important; filter: none !important; }
+body.tt-mobile-chat-shell[data-tt-chat-view="roles"]:not([data-tt-roles-search="true"]) .rm_tag_controls { display: none; }
 body.tt-mobile-chat-shell #rm_print_characters_block {
     order: 2; min-height: 0; display: flex; flex-direction: column; gap: 0;
     padding: 0 0 84px;
 }
 body.tt-mobile-chat-shell #rm_print_characters_block :is(.character_select, .group_select) {
-    display: flex; position: relative; flex-direction: row; align-items: center; gap: 12px;
+    display: flex; flex: 0 0 auto; position: relative; flex-direction: row; align-items: center; gap: 12px;
     min-height: 64px; margin: 0; padding: 7px 14px 7px 12px;
     border: 0; border-radius: 0;
     color: var(--tt-text); background: transparent;
     backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     transition: background-color 120ms ease;
 }
 body.tt-mobile-chat-shell #rm_print_characters_block .character_select::after {
@@ -782,6 +787,17 @@ body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_print_characters_block 
 }
 body.tt-mobile-chat-shell[data-tt-chat-view="roles"] #rm_print_characters_block :is(.character_version, .ch_avatar_url, .ch_assistant) { display: none; }
 body.tt-mobile-chat-shell #rm_print_characters_block .ch_name { font-size: 16px; font-weight: 500; line-height: 24px; color: var(--tt-text); }
+body.tt-mobile-chat-shell #rm_print_characters_block :is(.character_select, .group_select).is_fav {
+    position: relative;
+    background: color-mix(in srgb, var(--tt-accent-soft) 32%, var(--tt-surface));
+}
+body.tt-mobile-chat-shell #rm_print_characters_block :is(.character_select, .group_select).is_fav::before {
+    content: ""; position: absolute; left: auto; right: 16px; bottom: 10px; width: 15px; height: 15px; pointer-events: none;
+    background-color: var(--tt-muted);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 4.5 19.5 9l-2 2-1.5-.5-3.5 3.5.5 3.5-1.5 1.5-3.5-3.5L4 19.5 8 15.5 4.5 12 6 10.5l3.5.5 3.5-3.5-.5-1.5 2.5-1.5Z'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 4.5 19.5 9l-2 2-1.5-.5-3.5 3.5.5 3.5-1.5 1.5-3.5-3.5L4 19.5 8 15.5 4.5 12 6 10.5l3.5.5 3.5-3.5-.5-1.5 2.5-1.5Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+body.tt-mobile-chat-shell #rm_print_characters_block :is(.character_select, .group_select).is_fav :is(.tt-chat-preview, .ch_description) { padding-right: 24px; }
 body.tt-mobile-chat-shell #rm_print_characters_block .is_fav .ch_name { color: var(--tt-text); }
 body.tt-mobile-chat-shell #rm_print_characters_block .ch_description { margin: 0; color: var(--tt-muted); font-size: 14px; line-height: 21px; }
 body.tt-mobile-chat-shell #rm_print_characters_block .tags_inline:empty { display: none; }
@@ -808,7 +824,7 @@ body.tt-mobile-chat-shell .paginationjs-pages :is(button, a) {
     text-decoration: none; font-size: 13px; opacity: 1;
 }
 body.tt-mobile-chat-shell .paginationjs-pages li.disabled :is(button, a) { opacity: .45; }
-body.tt-mobile-chat-shell .paginationjs-size-changer select {
+body.tt-mobile-chat-shell #rm_print_characters_pagination .paginationjs-size-changer select {
     width: auto !important; min-width: 0; height: 32px; min-height: 32px; margin: 0; padding: 0 10px;
     border: 0 !important; color: var(--tt-accent); background: var(--tt-field);
     border-radius: 8px; font-family: inherit; font-size: 12px; font-weight: 500;
@@ -1199,6 +1215,14 @@ body.tt-mobile-chat-shell dialog.popup {
     padding: 20px; border-radius: 16px; animation: tt-dialog-in 160ms var(--tt-ease);
 }
 body.tt-mobile-chat-shell dialog.popup::backdrop { background: #071b3370; backdrop-filter: none; }
+body.tt-mobile-chat-shell dialog.popup .popup-button-ok {
+    min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px;
+    background: var(--tt-primary); color: #fff; font-weight: 600;
+}
+body.tt-mobile-chat-shell dialog.popup .popup-button-cancel {
+    min-height: 44px; padding: 0 20px; border: 1px solid var(--tt-line); border-radius: 10px;
+    background: var(--tt-field); color: var(--tt-text); font-weight: 500;
+}
 body.tt-mobile-chat-shell dialog.tt-tauritavern-panel-popup:has(.tt-settings-root) {
     width: min(100%, 820px); max-width: 100%; height: 100dvh; max-height: 100dvh;
     margin: auto; padding: 0; border: 0; border-radius: 0 !important; background: var(--tt-bg);
@@ -1724,3 +1748,114 @@ body.tt-mobile-chat-shell .tt-group-member-list label {
 }
 body.tt-mobile-chat-shell .tt-group-member-list label[hidden] { display: none; }
 body.tt-mobile-chat-shell .tt-group-member-list span { min-width: 0; overflow-wrap: anywhere; }
+
+body.tt-mobile-chat-shell:not([data-tt-chat-view="chat"]) #tt-gen-status { display: none; }
+body.tt-mobile-chat-shell #tt-gen-status {
+    margin: 6px 10px 4px; padding: 10px 12px; border-radius: 14px;
+    background: var(--tt-surface); border: 1px solid var(--tt-line);
+    color: var(--tt-text); font-size: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+body.tt-mobile-chat-shell #tt-gen-status[hidden] { display: none; }
+body.tt-mobile-chat-shell #tt-gen-status[data-state="failed"] {
+    background: color-mix(in srgb, #e53935 12%, var(--tt-surface));
+    border-color: color-mix(in srgb, #e53935 38%, transparent);
+}
+body.tt-mobile-chat-shell .tt-gen-status-row {
+    display: flex; align-items: center; gap: 8px; min-height: 32px;
+}
+body.tt-mobile-chat-shell .tt-gen-dots {
+    display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
+}
+body.tt-mobile-chat-shell .tt-gen-dots span {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--tt-accent);
+    animation: tt-gen-pulse 1.2s infinite ease-in-out both;
+}
+body.tt-mobile-chat-shell .tt-gen-dots span:nth-child(2) { animation-delay: 0.2s; }
+body.tt-mobile-chat-shell .tt-gen-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes tt-gen-pulse {
+    0%, 80%, 100% { opacity: 0.28; transform: scale(0.8); }
+    40% { opacity: 1; transform: scale(1); }
+}
+body.tt-mobile-chat-shell .tt-gen-status-text { flex: 1; min-width: 0; font-weight: 500; }
+body.tt-mobile-chat-shell .tt-gen-status-time {
+    color: var(--tt-muted); font-size: 12px; font-variant-numeric: tabular-nums; flex-shrink: 0;
+}
+body.tt-mobile-chat-shell .tt-gen-status-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+body.tt-mobile-chat-shell .tt-gen-status-title { color: #ef5350; font-size: 14px; font-weight: 600; }
+body.tt-mobile-chat-shell .tt-gen-status-reason {
+    color: var(--tt-muted); font-size: 13px; line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    margin-bottom: 8px; overflow-wrap: anywhere;
+}
+body.tt-mobile-chat-shell .tt-gen-status-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+body.tt-mobile-chat-shell .tt-gen-btn {
+    min-height: 32px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--tt-line); background: var(--tt-field); color: var(--tt-text);
+    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+body.tt-mobile-chat-shell .tt-gen-btn-primary {
+    border-color: transparent; background: var(--tt-primary); color: #fff;
+}
+body.tt-mobile-chat-shell .tt-gen-btn-stop {
+    min-height: 28px; padding: 0 10px; font-size: 12px;
+}
+
+/* Direction A: labeled action pills for icon-only native toolbar & settings buttons */
+body.tt-mobile-chat-shell :is(#user-settings-block, [data-tt-chat-view="panel"] #right-nav-panel #rm_button_bar, [data-tt-chat-view="panel"] #right-nav-panel #rm_print_characters_pagination, [data-tt-chat-view="panel"] #right-nav-panel .rm_tag_controls) [data-tt-mobile-label] {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    flex: 0 0 auto; width: auto !important; min-width: 0; height: 36px; min-height: 36px;
+    padding: 0 10px; border-radius: 10px; border: 1px solid var(--tt-line);
+    background: var(--tt-field); color: var(--tt-text); font-size: 13px; white-space: nowrap;
+}
+body.tt-mobile-chat-shell :is(#user-settings-block, [data-tt-chat-view="panel"] #right-nav-panel #rm_button_bar, [data-tt-chat-view="panel"] #right-nav-panel #rm_print_characters_pagination, [data-tt-chat-view="panel"] #right-nav-panel .rm_tag_controls) [data-tt-mobile-label]::after {
+    content: attr(data-tt-mobile-label);
+    font-family: var(--tt-font, system-ui, -apple-system, sans-serif);
+    font-size: 13px; font-weight: 500; line-height: 1;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel #rm_button_bar {
+    flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 4px 0; scrollbar-width: none;
+}
+body.tt-mobile-chat-shell[data-tt-chat-view="panel"] #right-nav-panel .rm_tag_controls > .tags {
+    flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 4px 0; scrollbar-width: none;
+}
+
+/* Native User Settings drawer (#user-settings-block): mobile Telegram cleanup */
+body.tt-mobile-chat-shell #user-settings-block [name="userSettingsRowOne"],
+body.tt-mobile-chat-shell #user-settings-block #tauritavern_settings { display: none !important; }
+body.tt-mobile-chat-shell #user-settings-block #settingsSearch {
+    width: 100%; min-height: 40px; border-radius: 20px !important; margin-bottom: 10px;
+}
+body.tt-mobile-chat-shell #user-settings-block #UI-presets-block .title_restorable {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+}
+body.tt-mobile-chat-shell #user-settings-block #UI-presets-block > .flexnowrap {
+    flex-wrap: wrap; gap: 8px;
+}
+body.tt-mobile-chat-shell #user-settings-block #UI-presets-block > .flexnowrap > #themes {
+    flex: 1 1 100%; width: 100%;
+}
+body.tt-mobile-chat-shell #user-settings-block [name="AvatarAndChatDisplay"] > div {
+    min-height: 50px; justify-content: space-between; gap: 12px; padding: 6px 0;
+    border-bottom: 1px solid var(--tt-line);
+}
+body.tt-mobile-chat-shell #user-settings-block .neo-range-input,
+body.tt-mobile-chat-shell #user-settings-block input[type="number"] {
+    background: var(--tt-field) !important; color: var(--tt-text) !important;
+    border: 1px solid var(--tt-line) !important; border-radius: 10px !important;
+}
+body.tt-mobile-chat-shell #user-settings-block [name="FontBlurChatWidthBlock"] {
+    gap: 12px;
+}
+body.tt-mobile-chat-shell #user-settings-block [name="FontBlurChatWidthBlock"] > div:has(#chat_width_slider) {
+    display: none !important;
+}
+
+/* Optimistic character switch loading state */
+body.tt-mobile-chat-shell[data-tt-chat-loading="true"] #chat {
+    opacity: 0.45; transition: opacity 150ms ease;
+}
+
+/* Hide foreign character/extension floating overlays outside chat view */
+body.tt-mobile-chat-shell [data-tt-hidden-overlay="true"] {
+    display: none !important; visibility: hidden !important; pointer-events: none !important;
+}
