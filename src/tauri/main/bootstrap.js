@@ -389,7 +389,9 @@ export function bootstrapTauriMain() {
             .catch((error) => { console.error('TauriTavern: Failed to install generation parameter panel:', error); });
     });
     if (isMobile) {
-        eventSource.once(event_types.APP_READY, () => {
+        // List navigation is usable while extensions activate. The runtime uses the
+        // actual startup task to defer a user's chat selection until they are ready.
+        eventSource.once(event_types.CHARACTER_PAGE_LOADED, () => {
             void import('../../scripts/mobile-chat-shell-runtime.js')
                 .then(({ installMobileChatShellRuntime }) => installMobileChatShellRuntime())
                 .catch((error) => {

@@ -70,8 +70,8 @@
     filter: grayscale(0.5);
 }
 
-input.disable_regex,
-input.enable_scoped {
+body:not(.tt-mobile-chat-shell) input.disable_regex,
+body:not(.tt-mobile-chat-shell) input.enable_scoped {
     display: none !important;
 }
 

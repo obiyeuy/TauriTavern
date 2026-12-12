@@ -19,6 +19,7 @@ export function installMobileChatShell({
     notify, subscribeChatChanged, requestBack, translate = text => text, settingsPages = {},
     preparePage = async () => {}, saveSettings, getCharacterGroup = () => '', clearCharacterGroup = () => {},
     onBackdropChange = () => {}, toggleFavorite = async () => {}, generation = {},
+    startupReady = Promise.resolve(), openChat,
 }) {
     const body = document.body;
     const t = translate;
@@ -554,7 +555,8 @@ export function installMobileChatShell({
         const routeMeta = routes.find(([route]) => route === view);
         const currentPanel = panelId.replace(/^native:/, '');
         const effectiveTitle = (view === 'chat' && pendingChat?.title) ? pendingChat.title : chat.title;
-        const effectiveStatus = (view === 'chat' && pendingChat) ? t('Loading…') : chat.status;
+        const effectiveStatus = (view === 'chat' && pendingChat)
+            ? t(extensionsReady ? 'Loading…' : 'Loading extensions…') : chat.status;
         syncText(title, view === 'roles' ? getCharacterGroup() || t('Chats')
             : view === 'chat' ? effectiveTitle || t('Choose a character')
                 : view === 'panel' || view === 'page' ? panelTitle : t(routeMeta ? routeMeta[1] : 'Chats'));
@@ -726,6 +728,10 @@ export function installMobileChatShell({
     async function present(target, { direction = 'forward', history = 'push', recovering = false } = {}) {
         if (disposed) return;
         const previous = currentRoute();
+        if (previous.view === 'chat' && target.view !== 'chat' && chatOpening) {
+            chatOpening.abandoned = true;
+            clearChatLoading();
+        }
         const previousTrail = [...trail];
         const changed = previous.view !== target.view || previous.panelId !== (target.panelId || '') || previous.anchor !== (target.anchor || '');
         routeReady = false;
@@ -879,6 +885,13 @@ export function installMobileChatShell({
 
     let chatLoadingTimer = null;
     let pendingChat = null;
+    let chatOpening = null;
+    let extensionsReady = false;
+    void startupReady.then(() => {
+        if (disposed) return;
+        extensionsReady = true;
+        if (pendingChat) render();
+    }, () => {});
     const clearChatLoading = () => {
         if (chatLoadingTimer) {
             const clearTm = document.defaultView?.clearTimeout || clearTimeout;
@@ -892,7 +905,7 @@ export function installMobileChatShell({
     function chatChanged() {
         pendingChat = null;
         clearGenerationStatus();
-        if (view === 'roles' || view === 'history') void present({ view: 'chat' });
+        if ((view === 'history' || view === 'roles') && !chatOpening?.abandoned) void present({ view: 'chat' });
         else render();
         const raf = document.defaultView?.requestAnimationFrame;
         if (typeof raf === 'function') raf(() => clearChatLoading());
@@ -1109,13 +1122,29 @@ export function installMobileChatShell({
         if (row && view === 'roles' && !busy()) {
             const rowName = row.querySelector('.ch_name')?.textContent?.trim() || '';
             const rowAvatar = row.querySelector('.avatar img')?.getAttribute('src') || '';
-            pendingChat = { title: rowName, avatar: rowAvatar };
+            // The shell owns this user request; native APIs remain usable by awaited
+            // APP_READY hooks without having to wait for their own startup task.
+            event.preventDefault();
+            event.stopPropagation();
+            clearChatLoading();
+            const request = { title: rowName, avatar: rowAvatar, abandoned: false };
+            chatOpening = pendingChat = request;
             body.dataset.ttChatLoading = 'true';
-            const setTm = document.defaultView?.setTimeout || setTimeout;
-            const clearTm = document.defaultView?.clearTimeout || clearTimeout;
-            if (chatLoadingTimer) clearTm(chatLoadingTimer);
-            chatLoadingTimer = setTm(clearChatLoading, 6000);
             void present({ view: 'chat' });
+            void (async () => {
+                await startupReady;
+                if (disposed || chatOpening !== request || request.abandoned) return;
+                const setTm = document.defaultView?.setTimeout || setTimeout;
+                chatLoadingTimer = setTm(clearChatLoading, 6000);
+                await openChat(row);
+            })().catch(error => {
+                if (disposed || chatOpening !== request || request.abandoned) return;
+                clearChatLoading();
+                message(`${t('Chat could not be loaded.')} ${error.message}`);
+                render();
+            }).finally(() => {
+                if (chatOpening === request) chatOpening = null;
+            });
         }
     };
     const onRowContextMenu = event => {

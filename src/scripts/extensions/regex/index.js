@@ -47,7 +47,11 @@ const REGEX_EDITOR_MAXIMIZE_FIELDS = Object.freeze([
     },
 ]);
 
+/** Whether the open chat may not reflect the current regex scripts yet. */
+let regexChatRefreshPending = false;
+
 function requestRegexChatRefresh() {
+    regexChatRefreshPending = true;
     refreshRegexChatDebounced();
 }
 
@@ -57,8 +61,14 @@ async function flushRegexChatNow() {
 }
 
 async function refreshRegexChat() {
+    regexChatRefreshPending = false;
     if (!getCurrentChatId()) return;
-    await refreshChatContent();
+    try {
+        await refreshChatContent();
+    } catch (error) {
+        regexChatRefreshPending = true;
+        throw error;
+    }
 
     // Preserve the regex extension's legacy rescan notification at its own boundary.
     const chatId = getCurrentChatId();
@@ -733,12 +743,6 @@ async function loadRegexScripts() {
                 script.disabled = !!$(this).prop('checked');
                 await save();
             });
-        scriptHtml.find('.regex-toggle-on').on('click', function () {
-            scriptHtml.find('.disable_regex').prop('checked', true).trigger('input');
-        });
-        scriptHtml.find('.regex-toggle-off').on('click', function () {
-            scriptHtml.find('.disable_regex').prop('checked', false).trigger('input');
-        });
         scriptHtml.find('.edit_existing_regex').on('click', async function () {
             await onRegexEditorOpenClick(scriptHtml.attr('id'), scriptType).catch(reportRegexOperationError);
         });
@@ -1381,6 +1385,7 @@ async function onRegexDebuggerOpenClick() {
         extension_settings.regex = newGlobalScripts;
 
         saveSettingsDebounced();
+        requestRegexChatRefresh();
         await loadRegexScripts();
         toastr.success(t`Regex script order saved!`);
 
@@ -1632,6 +1637,7 @@ async function onRegexImportObjectChange(regexScript, scriptType) {
         }
 
         saveSettingsDebounced();
+        requestRegexChatRefresh();
         await loadRegexScripts();
         toastr.success(t`Regex script "${regexScript.scriptName}" imported.`);
     } catch (error) {
@@ -1712,6 +1718,21 @@ function purgePresetEmbeddedRegexScripts({ apiId, name }) {
     disallowPresetScripts(apiId, name);
 }
 
+/**
+ * First-time decision for embedded regex of a card or preset. The user's
+ * `embedded_regex_policy` either allows it outright or asks once; later changes
+ * go through the per-card and per-preset toggles.
+ * @param {string} templateName Confirmation template shown when asking
+ * @returns {Promise<boolean>} Whether the scripts should be allowed
+ */
+async function decideEmbeddedScripts(templateName) {
+    if (extension_settings.embedded_regex_policy === 'allow') {
+        return true;
+    }
+    const template = await renderExtensionTemplateAsync('regex', templateName, {});
+    return Boolean(await callGenericPopup(template, POPUP_TYPE.CONFIRM, ''));
+}
+
 async function checkCharEmbeddedRegexScripts() {
     const chid = this_chid;
 
@@ -1724,10 +1745,7 @@ async function checkCharEmbeddedRegexScripts() {
                 const checkKey = `AlertRegex_${character.avatar}`;
                 if (!accountStorage.getItem(checkKey)) {
                     accountStorage.setItem(checkKey, 'true');
-                    const template = await renderExtensionTemplateAsync('regex', 'embeddedScripts', {});
-                    const result = await callGenericPopup(template, POPUP_TYPE.CONFIRM, '');
-
-                    if (result) {
+                    if (await decideEmbeddedScripts('embeddedScripts')) {
                         allowScopedScripts(character);
                         await flushRegexChatNow();
                     }
@@ -1746,6 +1764,8 @@ async function checkCharEmbeddedRegexScripts() {
  * @param {string} presetName The name of the preset
  */
 function notifyReloadCurrentChat(presetName) {
+    // The user decides when to reload; opening the regex panel also applies it.
+    regexChatRefreshPending = true;
     toastr.info(
         t`Refresh the chat for regex to take effect` + '<br><u>' + t`Click here to refresh immediately` + '</u>',
         t`Preset '${presetName}' contains enabled regex scripts`,
@@ -1767,10 +1787,7 @@ async function checkPresetEmbeddedRegexScripts() {
 
             if (!accountStorage.getItem(checkKey)) {
                 accountStorage.setItem(checkKey, 'true');
-                const template = await renderExtensionTemplateAsync('regex', 'presetEmbeddedScripts', {});
-                const result = await callGenericPopup(template, POPUP_TYPE.CONFIRM, '');
-
-                if (result) {
+                if (await decideEmbeddedScripts('presetEmbeddedScripts')) {
                     allowPresetScripts(apiId, name);
                     await flushRegexChatNow();
                 }
@@ -1838,7 +1855,9 @@ export async function init() {
     const drawer = settingsHtml.find('.inline-drawer').first();
     drawer.on('inline-drawer-toggle', () => {
         const drawerContent = drawer.find('>.inline-drawer-content');
-        if (drawerContent.is(':visible')) {
+        // Apply a pending change at once; with nothing pending, reloading the chat
+        // would only re-render every message (and its iframes) to the same result.
+        if (regexChatRefreshPending && drawerContent.is(':visible')) {
             void flushRegexChatNow();
         }
     });
@@ -2069,6 +2088,13 @@ export async function init() {
             },
         });
     }
+
+    $('#regex_embedded_policy')
+        .val(extension_settings.embedded_regex_policy)
+        .on('change', function () {
+            extension_settings.embedded_regex_policy = String($(this).val());
+            saveSettingsDebounced();
+        });
 
     $('#regex_scoped_toggle').on('input', function () {
         if (this_chid === undefined) {

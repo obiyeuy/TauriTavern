@@ -224,9 +224,9 @@ export function installChatEmbeddedRuntimeAdapters({ manager }) {
                 if (removedNode.dataset.ttRuntimeMoving === '1') {
                     continue;
                 }
-                if (removedNode.matches(SLOT_ID_SELECTOR) || removedNode.classList.contains('mes')) {
-                    unregisterSlotsInSubtree(manager, removedNode);
-                }
+                // A chat clear removes .mes_text before its message root, so release every
+                // registration in the removed subtree rather than only wrapper or .mes nodes.
+                unregisterSlotsInSubtree(manager, removedNode);
             }
         }
 
