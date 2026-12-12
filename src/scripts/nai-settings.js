@@ -808,14 +808,16 @@ export async function getStatusNovel() {
 }
 
 export function initNovelAISettings() {
-    sliders.forEach(slider => {
-        $(document).on('input', slider.sliderId, function () {
-            const value = $(this).val();
-            const formattedValue = slider.format(value);
-            nai_settings[slider.name] = this.type === 'range' ? Number(value) : value;
-            $(slider.counterId).val(formattedValue);
-            saveSettingsDebounced();
-        });
+    // One delegated handler for all sliders: per-slider delegation made jQuery recompile
+    // every selector on each bubbling input event app-wide (its compile cache holds 50).
+    const sliderById = new Map(sliders.map(slider => [slider.sliderId, slider]));
+    $(document).on('input', [...sliderById.keys()].join(','), function () {
+        const slider = sliderById.get(`#${this.id}`);
+        const value = $(this).val();
+        const formattedValue = slider.format(value);
+        nai_settings[slider.name] = this.type === 'range' ? Number(value) : value;
+        $(slider.counterId).val(formattedValue);
+        saveSettingsDebounced();
     });
 
     $('#api_button_novel').on('click', async function (e) {
