@@ -47,7 +47,7 @@ const REGEX_EDITOR_MAXIMIZE_FIELDS = Object.freeze([
     },
 ]);
 
-/** Whether a regex change is waiting for the debounced chat refresh. */
+/** Whether the open chat may not reflect the current regex scripts yet. */
 let regexChatRefreshPending = false;
 
 function requestRegexChatRefresh() {
@@ -63,7 +63,12 @@ async function flushRegexChatNow() {
 async function refreshRegexChat() {
     regexChatRefreshPending = false;
     if (!getCurrentChatId()) return;
-    await refreshChatContent();
+    try {
+        await refreshChatContent();
+    } catch (error) {
+        regexChatRefreshPending = true;
+        throw error;
+    }
 
     // Preserve the regex extension's legacy rescan notification at its own boundary.
     const chatId = getCurrentChatId();
@@ -1380,6 +1385,7 @@ async function onRegexDebuggerOpenClick() {
         extension_settings.regex = newGlobalScripts;
 
         saveSettingsDebounced();
+        requestRegexChatRefresh();
         await loadRegexScripts();
         toastr.success(t`Regex script order saved!`);
 
@@ -1631,6 +1637,7 @@ async function onRegexImportObjectChange(regexScript, scriptType) {
         }
 
         saveSettingsDebounced();
+        requestRegexChatRefresh();
         await loadRegexScripts();
         toastr.success(t`Regex script "${regexScript.scriptName}" imported.`);
     } catch (error) {
@@ -1757,6 +1764,8 @@ async function checkCharEmbeddedRegexScripts() {
  * @param {string} presetName The name of the preset
  */
 function notifyReloadCurrentChat(presetName) {
+    // The user decides when to reload; opening the regex panel also applies it.
+    regexChatRefreshPending = true;
     toastr.info(
         t`Refresh the chat for regex to take effect` + '<br><u>' + t`Click here to refresh immediately` + '</u>',
         t`Preset '${presetName}' contains enabled regex scripts`,
