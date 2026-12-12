@@ -1872,6 +1872,7 @@
     "ext_regex_scoped_scripts": "局部正则脚本",
     "ext_regex_disallow_scoped": "不允许使用局部正则",
     "ext_regex_allow_scoped": "允许使用局部正则",
+    "ext_regex_allow_embedded": "允许",
     "ext_regex_embedded_policy": "新角色卡与预设的内嵌正则",
     "ext_regex_embedded_policy_ask": "询问",
     "ext_regex_embedded_policy_allow": "自动启用",

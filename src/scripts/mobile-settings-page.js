@@ -392,7 +392,8 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     }
 
     function selectRow(row, element) {
-        const node = rowButton('tt-sp-select');
+        // Translated option names use the full row width instead of a clipped value column.
+        const node = rowButton('tt-sp-select tt-sp-stacked');
         node.setAttribute('aria-haspopup', 'dialog');
         node.insertAdjacentHTML('beforeend', '<span class="tt-sp-value"></span>');
         const label = labelOf(row, element);

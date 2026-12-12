@@ -733,12 +733,6 @@ async function loadRegexScripts() {
                 script.disabled = !!$(this).prop('checked');
                 await save();
             });
-        scriptHtml.find('.regex-toggle-on').on('click', function () {
-            scriptHtml.find('.disable_regex').prop('checked', true).trigger('input');
-        });
-        scriptHtml.find('.regex-toggle-off').on('click', function () {
-            scriptHtml.find('.disable_regex').prop('checked', false).trigger('input');
-        });
         scriptHtml.find('.edit_existing_regex').on('click', async function () {
             await onRegexEditorOpenClick(scriptHtml.attr('id'), scriptType).catch(reportRegexOperationError);
         });

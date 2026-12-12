@@ -7,7 +7,7 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-            <div class="flex-container">
+            <div class="flex-container regex_toolbar">
                 <div id="open_regex_editor" class="menu_button menu_button_icon" data-i18n="[title]ext_regex_new_global_script_desc" title="New global regex script">
                     <i class="fa-solid fa-pen-to-square"></i>
                     <small data-i18n="ext_regex_new_global_script">+ Global</small>
@@ -25,7 +25,7 @@
                     <small data-i18n="ext_regex_import_script">Import</small>
                 </div>
                 <input type="file" id="import_regex_file" hidden accept="*.json" multiple />
-                <label for="regex_bulk_edit" class="menu_button menu_button_icon">
+                <label for="regex_bulk_edit" class="menu_button menu_button_icon tt-sp-inline-control">
                     <input id="regex_bulk_edit" type="checkbox" class="displayNone" />
                     <i class="fa-solid fa-edit"></i>
                     <small data-i18n="ext_regex_bulk_edit">Bulk Edit</small>
@@ -106,10 +106,11 @@
             <div id="preset_scripts_block">
                 <div class="flex-container alignItemsBaseline">
                     <strong class="flex1" data-i18n="ext_regex_preset_scripts">Preset Scripts</strong>
-                    <label id="toggle_preset_regex" class="checkbox flex-container" for="regex_preset_toggle">
-                        <input type="checkbox" id="regex_preset_toggle" class="enable_scoped" />
+                    <label id="toggle_preset_regex" class="checkbox flex-container tt-sp-inline-control" for="regex_preset_toggle">
+                        <input type="checkbox" id="regex_preset_toggle" class="enable_scoped tt-sp-switch" />
                         <span class="regex-toggle-on fa-solid fa-toggle-on fa-lg" data-i18n="[title]ext_regex_disallow_preset" title="Disallow using preset regex"></span>
                         <span class="regex-toggle-off fa-solid fa-toggle-off fa-lg" data-i18n="[title]ext_regex_allow_preset" title="Allow using preset regex"></span>
+                        <small data-i18n="ext_regex_allow_embedded">Allow</small>
                     </label>
                 </div>
                 <small data-i18n="ext_regex_preset_scripts_desc">
@@ -121,10 +122,11 @@
             <div id="scoped_scripts_block">
                 <div class="flex-container alignItemsBaseline">
                     <strong class="flex1" data-i18n="ext_regex_scoped_scripts">Scoped Scripts</strong>
-                    <label id="toggle_scoped_regex" class="checkbox flex-container" for="regex_scoped_toggle">
-                        <input type="checkbox" id="regex_scoped_toggle" class="enable_scoped" />
+                    <label id="toggle_scoped_regex" class="checkbox flex-container tt-sp-inline-control" for="regex_scoped_toggle">
+                        <input type="checkbox" id="regex_scoped_toggle" class="enable_scoped tt-sp-switch" />
                         <span class="regex-toggle-on fa-solid fa-toggle-on fa-lg" data-i18n="[title]ext_regex_disallow_scoped" title="Disallow using scoped regex"></span>
                         <span class="regex-toggle-off fa-solid fa-toggle-off fa-lg" data-i18n="[title]ext_regex_allow_scoped" title="Allow using scoped regex"></span>
+                        <small data-i18n="ext_regex_allow_embedded">Allow</small>
                     </label>
                 </div>
                 <small data-i18n="ext_regex_scoped_scripts_desc">
