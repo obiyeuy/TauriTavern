@@ -1712,6 +1712,21 @@ function purgePresetEmbeddedRegexScripts({ apiId, name }) {
     disallowPresetScripts(apiId, name);
 }
 
+/**
+ * First-time decision for embedded regex of a card or preset. The user's
+ * `embedded_regex_policy` either allows it outright or asks once; later changes
+ * go through the per-card and per-preset toggles.
+ * @param {string} templateName Confirmation template shown when asking
+ * @returns {Promise<boolean>} Whether the scripts should be allowed
+ */
+async function decideEmbeddedScripts(templateName) {
+    if (extension_settings.embedded_regex_policy === 'allow') {
+        return true;
+    }
+    const template = await renderExtensionTemplateAsync('regex', templateName, {});
+    return Boolean(await callGenericPopup(template, POPUP_TYPE.CONFIRM, ''));
+}
+
 async function checkCharEmbeddedRegexScripts() {
     const chid = this_chid;
 
@@ -1724,10 +1739,7 @@ async function checkCharEmbeddedRegexScripts() {
                 const checkKey = `AlertRegex_${character.avatar}`;
                 if (!accountStorage.getItem(checkKey)) {
                     accountStorage.setItem(checkKey, 'true');
-                    const template = await renderExtensionTemplateAsync('regex', 'embeddedScripts', {});
-                    const result = await callGenericPopup(template, POPUP_TYPE.CONFIRM, '');
-
-                    if (result) {
+                    if (await decideEmbeddedScripts('embeddedScripts')) {
                         allowScopedScripts(character);
                         await flushRegexChatNow();
                     }
@@ -1767,10 +1779,7 @@ async function checkPresetEmbeddedRegexScripts() {
 
             if (!accountStorage.getItem(checkKey)) {
                 accountStorage.setItem(checkKey, 'true');
-                const template = await renderExtensionTemplateAsync('regex', 'presetEmbeddedScripts', {});
-                const result = await callGenericPopup(template, POPUP_TYPE.CONFIRM, '');
-
-                if (result) {
+                if (await decideEmbeddedScripts('presetEmbeddedScripts')) {
                     allowPresetScripts(apiId, name);
                     await flushRegexChatNow();
                 }
@@ -2069,6 +2078,13 @@ export async function init() {
             },
         });
     }
+
+    $('#regex_embedded_policy')
+        .val(extension_settings.embedded_regex_policy)
+        .on('change', function () {
+            extension_settings.embedded_regex_policy = String($(this).val());
+            saveSettingsDebounced();
+        });
 
     $('#regex_scoped_toggle').on('input', function () {
         if (this_chid === undefined) {

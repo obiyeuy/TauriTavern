@@ -75,6 +75,7 @@ const preferenceSections = {
         { title: 'Character cards', collapsed: true, rows: [
             { id: 'aux_field', label: 'Auxiliary field' },
             { id: 'tag_import_setting', label: 'Import card tags' },
+            { id: 'regex_embedded_policy', label: 'Embedded regex' },
             { id: 'fuzzy_search_checkbox' },
             { id: 'prefer_character_prompt' },
             { id: 'prefer_character_jailbreak' },

@@ -221,6 +221,11 @@ export const extension_settings = {
     character_allowed_regex: [],
     /** @type {Record<string, string[]>} */
     preset_allowed_regex: {},
+    /**
+     * How embedded regex of a card or preset seen for the first time is handled.
+     * @type {'ask'|'allow'}
+     */
+    embedded_regex_policy: 'ask',
     tts: {},
     sd: {
         prompts: {},
