@@ -47,7 +47,11 @@ const REGEX_EDITOR_MAXIMIZE_FIELDS = Object.freeze([
     },
 ]);
 
+/** Whether a regex change is waiting for the debounced chat refresh. */
+let regexChatRefreshPending = false;
+
 function requestRegexChatRefresh() {
+    regexChatRefreshPending = true;
     refreshRegexChatDebounced();
 }
 
@@ -57,6 +61,7 @@ async function flushRegexChatNow() {
 }
 
 async function refreshRegexChat() {
+    regexChatRefreshPending = false;
     if (!getCurrentChatId()) return;
     await refreshChatContent();
 
@@ -1841,7 +1846,9 @@ export async function init() {
     const drawer = settingsHtml.find('.inline-drawer').first();
     drawer.on('inline-drawer-toggle', () => {
         const drawerContent = drawer.find('>.inline-drawer-content');
-        if (drawerContent.is(':visible')) {
+        // Apply a pending change at once; with nothing pending, reloading the chat
+        // would only re-render every message (and its iframes) to the same result.
+        if (regexChatRefreshPending && drawerContent.is(':visible')) {
             void flushRegexChatNow();
         }
     });
