@@ -130,6 +130,8 @@ Text Completion 连接按钮先校验当前类型的地址输入，无效时提�
 
 `PresetManager.savePreset()` 保留原始失败并拒绝，由更新、新建、重命名、导入、高级格式主导入和恢复的实际界面入口呈现；文件导入在 finally 重置输入以允许重试。预设删除保持原布尔结果，在确认成功后才修改列表；恢复默认值直接覆盖保存。预设扩展字段先保存暂存的内容，失败不发布未保存的字段。正则预设的列表调整也使用暂存内容，完整应用后才发布 `isSelected` 和已应用状态；界面失败恢复最后成功的选择，并明确未能完整应用，`/regex-preset` 等待同一应用函数并传播失败。
 
+正则扩展对首次遇到的内嵌正则使用 `extension_settings.embedded_regex_policy`：默认 `ask` 保持原有一次性询问，`allow` 直接授权；两种情况都仍写入原有的 `AlertRegex_*` 账户标记和 `character_allowed_regex`／`preset_allowed_regex` 授权列表，之后只经各卡、各预设的开关改变。正则修改经 `requestRegexChatRefresh()` 以 500ms 去抖重载当前聊天，模块内 `regexChatRefreshPending` 记录当前聊天是否可能尚未反映最新脚本。展开正则抽屉只在该标记成立时立即刷新，不再无条件重载整段聊天及其 iframe；导入、调试器保存顺序与其他脚本修改同样请求刷新，切换含启用脚本的预设保留上游提示并设置该标记，刷新失败时标记保持。
+
 公开 `/preset` 请求的名称没有匹配项时返回空字符串，并保留当前预设；无参数 getter、大小写／空白精确匹配和原 Fuse 模糊匹配保持。Connection Manager 原 managed command 边界消费空结果并拒绝本次应用，原生选择／reload 和 `/profile` 不再继续执行后续字段、切换密钥、连接或发布加载成功；纠正预设后沿同一入口重试。普通 `/preset` 不新增 toast 或异常，命令帮助明确失败返回，不在配置调用者另建预设匹配或失败状态。
 
 Connection Manager 的原生选择、reload 和 `/profile` 共用内部 `applySelectedConnectionItem()`。选择写入者统一推进原 version，创建／捕获／删除和应用都经同一 setter；应用入口在异步详情渲染前取得原 application queue／version，详情准备失败不开始字段重放；两种保存对象仅保留各自的字段规则。Profile 重放复用原 managed command helper；可记录的空输入和合法空结果分开声明，两个 ALLOW_EMPTY 字段仍可清空，prompt-post-processing 的 none 成功空结果与 CC 的第二次 api 保持。命令明确失败或拒绝即停止重放和连接，当前成功后才发布原 LOADED；队列在通知前释放，订阅者可应用另一项。`/profile await=true` 等待本次实际 Promise 并传播拒绝，原生选择／reload 和 `await=false` 的后台结果由发起者提示一次；`/api` 的无效输入也遵守原 quiet 参数，公开失败空字符串保持。None 立即使旧重放失效、清理 spinner 并发布原空选择事件，不等待旧写入；保留原 replay queue，使后续真实应用仍等待尚未完成的独立密钥写入。共同错误边界将旧操作的后续失败仍作为取消传播，当前失败保留原原因；版本是唯一取消事实来源；独立密钥写入不回滚，选择引用仍用于详情和重试，不代表所有字段已成功应用。
