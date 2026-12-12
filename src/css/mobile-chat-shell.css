@@ -1105,8 +1105,10 @@ body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flexGap10
 body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flexGap10 > .flex2 { flex: 1 1 calc(25% - 10px) !important; }
 body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit select[multiple] { color: var(--tt-text); background: var(--tt-field); border: 0; border-radius: var(--tt-radius-control); }
 body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit select[multiple] option:not(:checked) { color: inherit; background: transparent; }
-body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit :is(.keyprimary, .keysecondary, .world_entry_thin_controls, .world_entry_thin_controls > .world_entry_form_control) { flex: 1 0 100%; }
-body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flex-container:has(> .keyprimary) > .world_entry_form_control:not(.keyprimary, .keysecondary) { flex: 1 0 100%; }
+/* ST's invisible spacer evens out side-by-side columns; stacked, it only leaves a gap. */
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit label[for="__invisible"] { display: none !important; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit :is(.keyprimary, .keysecondary, .world_entry_thin_controls, .world_entry_thin_controls > .world_entry_form_control) { flex: 1 0 100% !important; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flex-container:has(> .keyprimary) > .world_entry_form_control:not(.keyprimary, .keysecondary) { flex: 1 0 100% !important; }
 body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit :is(.world_entry_form_control, .flex4, .flex2) :is(input.text_pole, select, textarea) { width: 100%; max-width: none; }
 body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .world_entry_form_control > small.textAlignCenter { text-align: start; }
 body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit label > small > span.justifySpaceBetween { flex-wrap: wrap; gap: 4px 12px; }
