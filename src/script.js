@@ -44,6 +44,7 @@ import {
     loadCharacterChatPayload,
     loadGroupChatPayload,
     normalizeChatFileName,
+    resolveCharacterDirectoryId,
     saveCharacterChatPayload,
     saveCharacterChatMetadata,
 } from './scripts/chat-payload-transport.js';
@@ -316,7 +317,7 @@ import { markdownExclusionExt } from './scripts/showdown-exclusion.js';
 import { markdownUnderscoreExt } from './scripts/showdown-underscore.js';
 import { NOTE_MODULE_NAME, initAuthorsNote, setFloatingPrompt, shouldWIAddPrompt } from './scripts/authors-note.js';
 import { registerPromptManagerMigration } from './scripts/PromptManager.js';
-import { getRegexedString, getRegexedStringBatchAsync, regex_placement } from './scripts/extensions/regex/engine.js';
+import { getRegexedString, getRegexedStringBatchAsync, isScopedScriptsAllowed, regex_placement } from './scripts/extensions/regex/engine.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './scripts/filters.js';
 import { getCfgPrompt, getGuidanceScale, initCfg } from './scripts/cfg-scale.js';
@@ -1138,6 +1139,12 @@ async function fetchSettingsSnapshot() {
     return response.json();
 }
 
+/**
+ * The actual startup task, including deferred extension activation.
+ * @type {Promise<void> | undefined}
+ */
+export let startupReady;
+
 //MARK: firstLoadInit
 async function firstLoadInit() {
     const startupStatus = createStartupStatusOverlay();
@@ -1627,7 +1634,7 @@ async function getHiddenBlock(hidden) {
     return $(hiddenBlock);
 }
 
-function getCharacterBlock(item, id, recent) {
+function getCharacterBlock(item, id) {
     let this_avatar = default_avatar;
     if (item.avatar != 'none') {
         this_avatar = getThumbnailUrl('avatar', item.avatar);
@@ -1657,7 +1664,7 @@ function getCharacterBlock(item, id, recent) {
         template.find('.ch_description').hide();
     }
 
-    if (isMobileHost()) renderCharacterChatPreview(template, item, recent);
+    if (isMobileHost()) renderCharacterChatPreview(template, item);
 
     const auxFieldName = power_user.aux_field || 'character_version';
     const auxFieldValue = (item.data && item.data[auxFieldName]) || '';
@@ -1679,6 +1686,61 @@ function getCharacterBlock(item, id, recent) {
     return template;
 }
 
+/**
+ * One-line plain text for a chat list. Markup is text here; a list must never mount
+ * a card's scripts or iframes. Fenced blocks render as widgets (status panels,
+ * iframes) in the chat, not prose; an unterminated fence runs to the end. Markdown
+ * marks are dropped, and only the two name macros are filled in: evaluating the full
+ * macro set would let a preview run {{setvar}} and similar side effects.
+ * @param {string} rawText Message text after display regex
+ * @param {string} [characterName] Name for {{char}}
+ * @returns {string} Empty when the message is only widgets
+ */
+function chatPreviewText(rawText, characterName = '') {
+    const fragment = document.createElement('template');
+    fragment.innerHTML = String(rawText).slice(0, 4096).replace(/```[\s\S]*?(?:```|$)/g, ' ');
+    for (const code of fragment.content.querySelectorAll('style, script, iframe, object, template')) code.remove();
+    return fragment.content.textContent
+        .replace(/\{\{user\}\}/gi, name1).replace(/\{\{char\}\}/gi, characterName || '{{char}}')
+        .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+        .replace(/(\*\*|__|~~|\*|`)/g, '')
+        .replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+/**
+ * Preview text for chats as their messages are displayed. Stored summaries are
+ * truncated, so a hidden block can lose its opening tag; the complete last message
+ * goes through the same display regex as the chat (scoped scripts of the speaking
+ * character, when allowed).
+ * @param {{ ref: object, character: Character | null }[]} chats Chat refs for `api.chat.open`;
+ * group chats resolve the speaking character from the message
+ * @returns {Promise<string[]>} Plain preview text per chat, in order
+ */
+async function regexedChatPreviews(chats) {
+    const loading = new Map();
+    const loadCharacter = character => {
+        if (!character || !isScopedScriptsAllowed(character)) return character;
+        const { avatar } = character;
+        if (!loading.has(avatar)) {
+            // Scoped scripts live in the full card; list entries are shallow.
+            loading.set(avatar, unshallowCharacter(String(characters.findIndex(item => item.avatar === avatar)))
+                .then(() => characters.find(item => item.avatar === avatar) ?? null));
+        }
+        return loading.get(avatar);
+    };
+    const inputs = await Promise.all(chats.map(async ({ ref, character }) => {
+        const last = await window.__TAURITAVERN__.api.chat.open(ref).locate.findLastMessage({ scanLimit: 1 });
+        const speaker = character ?? characters.find(item => item.avatar === last?.message?.original_avatar) ?? null;
+        return {
+            rawString: last?.message?.mes ?? '',
+            placement: regex_placement.AI_OUTPUT,
+            params: { character: await loadCharacter(speaker), isMarkdown: true, depth: 0 },
+        };
+    }));
+    const texts = await getRegexedStringBatchAsync(inputs);
+    return texts.map((text, index) => chatPreviewText(text, inputs[index].params.character?.name));
+}
+
 /** Update the native character row without rebuilding its controls or focus. */
 function renderCharacterChatPreview(row, item, recent) {
     let preview = row.find('.tt-chat-preview').get(0);
@@ -1687,11 +1749,8 @@ function renderCharacterChatPreview(row, item, recent) {
         preview.className = 'tt-chat-preview';
         row.find('.character_select_container').append(preview);
     }
-    // Card markup is text here; a list must never mount its scripts or iframes.
-    const fragment = document.createElement('template');
-    fragment.innerHTML = String(recent?.mes || item.data?.creator_notes || '').slice(0, 4096);
-    for (const code of fragment.content.querySelectorAll('style, script, iframe, object, template')) code.remove();
-    preview.textContent = fragment.content.textContent.replace(/\s+/g, ' ').trim().slice(0, 180) || t`Start a conversation`;
+    // A chat whose last message is only widgets has no prose to preview; it is not a new chat.
+    preview.textContent = recent ? recent.mes : chatPreviewText(item.data?.creator_notes || '', item.name) || t`Start a conversation`;
     if (recent) row.data('tt-chat-file', recent.chat_name);
     row.find('.tt-chat-time').remove();
     if (recent?.last_mes) {
@@ -1748,6 +1807,30 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
     // The map belongs to this pagination render and is discarded with it.
     const recentByAvatar = new Map();
 
+    function reportPreviewError(error) {
+        if (signal?.aborted || revision !== characterListRenderRevision) return;
+        console.error('Failed to load recent chat previews:', error);
+        toastr.warning(t`Recent chats could not be refreshed.`);
+    }
+
+    async function refreshChatPreviews() {
+        const isCurrent = () => !signal?.aborted && revision === characterListRenderRevision;
+        if (!isCurrent() || !recentByAvatar.size) return;
+        const rows = [...document.querySelectorAll(`${listId} .character_select`)].map(row => {
+            const character = characters[Number(row.dataset.chid)];
+            const recent = recentByAvatar.get(character?.avatar);
+            return character && recent ? { row, character, recent } : null;
+        }).filter(Boolean);
+        const texts = await regexedChatPreviews(rows.map(({ character, recent }) => ({
+            character,
+            ref: { kind: 'character', characterId: resolveCharacterDirectoryId(character.name, character.avatar), fileName: recent.chat_name },
+        })));
+        if (!isCurrent()) return;
+        for (const [index, { row, character, recent }] of rows.entries()) {
+            if (row.isConnected) renderCharacterChatPreview($(row), character, { ...recent, mes: texts[index] });
+        }
+    }
+
     initPagination($('#rm_print_characters_pagination'), {
         ...characterPagination,
         sizeChangerOptions: [10, 25, 50, 100, 250, 500, 1000],
@@ -1768,7 +1851,7 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
                 if (emptyBlock) $(listId).append(emptyBlock);
                 for (const entity of data) {
                     switch (entity.type) {
-                        case 'character': $(listId).append(getCharacterBlock(entity.item, entity.id, recentByAvatar.get(entity.item.avatar))); break;
+                        case 'character': $(listId).append(getCharacterBlock(entity.item, entity.id)); break;
                         case 'group': $(listId).append(getGroupBlock(entity.item)); break;
                         case 'tag': $(listId).append(getTagBlock(entity.item, entity.entities, entity.hidden, entity.isUseless)); break;
                     }
@@ -1791,6 +1874,7 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
             }
 
             eventSource.emit(event_types.CHARACTER_PAGE_LOADED);
+            void refreshChatPreviews().catch(reportPreviewError);
         },
         afterRender: function () {
             $(listId).scrollTop(currentScrollTop);
@@ -1801,7 +1885,7 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
     updatePersonaConnectionsAvatarList();
 
     if (isMobileHost() && document.body.dataset.ttChatView === 'roles') {
-        void getRecentChats({ max: 100, signal }).then(recent => {
+        void getRecentChats({ max: 100, signal }).then(async recent => {
             if (signal?.aborted || revision !== characterListRenderRevision) return;
             for (const summary of recent) {
                 const previous = recentByAvatar.get(summary.avatar);
@@ -1809,18 +1893,8 @@ export async function printCharacters(fullRefresh = false, { signal } = {}) {
                     recentByAvatar.set(summary.avatar, summary);
                 }
             }
-            for (const row of document.querySelectorAll(`${listId} .character_select`)) {
-                const item = characters[Number(row.dataset.chid)];
-                // The list may have changed while summaries were loading.
-                if (!item) continue;
-                const summary = recentByAvatar.get(item.avatar);
-                if (summary) renderCharacterChatPreview($(row), item, summary);
-            }
-        }).catch(error => {
-            if (signal?.aborted || revision !== characterListRenderRevision) return;
-            console.error('Failed to load recent chat previews:', error);
-            toastr.warning(t`Recent chats could not be refreshed.`);
-        });
+            await refreshChatPreviews();
+        }).catch(reportPreviewError);
     }
 }
 
@@ -10239,6 +10313,29 @@ export async function setChatHistoryOpen(open, { signal } = {}) {
     }
 }
 
+/**
+ * Show each past chat's last message as the chat displays it. Rows replaced by a
+ * newer search are disconnected and keep nothing from this pass.
+ */
+async function fillChatHistoryPreviews(items, chats, avatar, groupId, signal) {
+    const character = groupId ? null : characters.find(item => item.avatar === avatar) ?? null;
+    try {
+        const texts = await regexedChatPreviews(chats.map(chat => ({
+            character,
+            ref: groupId
+                ? { kind: 'group', chatId: chat.file_name }
+                : { kind: 'character', characterId: resolveCharacterDirectoryId(character.name, avatar), fileName: chat.file_name },
+        })));
+        for (const [index, item] of items.entries()) {
+            if (item.isConnected) item.querySelector('.select_chat_block_mes').textContent = texts[index];
+        }
+    } catch (error) {
+        if (signal?.aborted || !items.some(item => item.isConnected)) return;
+        console.error('Failed to load chat history previews:', error);
+        toastr.warning(t`Chat previews could not be loaded.`);
+    }
+}
+
 async function displayChats(searchQuery, currentChat, avatar, groupId, highlightNames, signal) {
     try {
         const response = await fetch('/api/chats/search', {
@@ -10283,7 +10380,8 @@ async function displayChats(searchQuery, currentChat, avatar, groupId, highlight
                     ')',
                 );
             }
-            template.find('.select_chat_block_mes').text(chat.preview_message);
+            // The stored summary is truncated raw text; mobile fills the displayed text below.
+            template.find('.select_chat_block_mes').text(isMobileHost() ? '' : chat.preview_message);
             template.find('.PastChat_cross').attr('file_name', chat.file_name);
             const chatDate = timestampToMoment(chat.last_mes);
             template.find('.chat_messages_date').text(chatDate.format(isMobileHost() ? 'MM-DD HH:mm' : 'lll')).attr('title', chatDate.format('lll'));
@@ -10300,6 +10398,7 @@ async function displayChats(searchQuery, currentChat, avatar, groupId, highlight
             () => document.getElementById('select_chat_div').replaceChildren(...items),
         );
         if (!retained) document.getElementById('select_chat_search').focus();
+        if (isMobileHost()) void fillChatHistoryPreviews(items, filteredData, avatar, groupId, signal);
         for (const item of items) {
             const template = $(item);
             const fileName = item.dataset.file;
@@ -14457,7 +14556,12 @@ jQuery(async function () {
     });
 
     // Added here to prevent execution before script.js is loaded and get rid of quirky timeouts
-    await firstLoadInit();
+    const startup = firstLoadInit();
+    startupReady = startup.then(waitForStartupExtensions);
+    // Startup reports both core and extension failures; retain the same rejection
+    // for a user opening a chat without reporting it a second time here.
+    void startupReady.catch(() => {});
+    await startup;
     initializeShareTargetImport({
         importFromExternalUrl,
         processDroppedFiles,

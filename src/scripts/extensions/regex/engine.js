@@ -1,4 +1,4 @@
-import { characters, saveSettingsDebounced, substituteParams, substituteParamsExtended, this_chid } from '../../../script.js';
+import { characters, saveSettingsDebounced, substituteParams, this_chid } from '../../../script.js';
 import { extension_settings, writeExtensionField } from '../../extensions.js';
 import { t } from '../../i18n.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
@@ -35,6 +35,7 @@ export const SCRIPT_TYPE_UNKNOWN = -1;
 /**
  * @typedef {object} GetRegexScriptsOptions
  * @property {boolean} allowedOnly Only return allowed scripts
+ * @property {Character} [character] Character owning scoped scripts; defaults to the current character
  */
 
 /**
@@ -117,17 +118,17 @@ export function getRegexScripts(options = DEFAULT_GET_REGEX_SCRIPTS_OPTIONS) {
  * @param {GetRegexScriptsOptions} options Options for retrieving the regex scripts
  * @returns {RegexScript[]} An array of regex scripts for the specified type.
  */
-export function getScriptsByType(scriptType, { allowedOnly } = DEFAULT_GET_REGEX_SCRIPTS_OPTIONS) {
+export function getScriptsByType(scriptType, { allowedOnly, character = characters[this_chid] } = DEFAULT_GET_REGEX_SCRIPTS_OPTIONS) {
     switch (scriptType) {
         case SCRIPT_TYPE_UNKNOWN:
             return [];
         case SCRIPT_TYPES.GLOBAL:
             return extension_settings.regex ?? [];
         case SCRIPT_TYPES.SCOPED: {
-            if (allowedOnly && !extension_settings?.character_allowed_regex?.includes(characters?.[this_chid]?.avatar)) {
+            if (allowedOnly && !isScopedScriptsAllowed(character)) {
                 return [];
             }
-            const scopedScripts = characters[this_chid]?.data?.extensions?.regex_scripts;
+            const scopedScripts = character?.data?.extensions?.regex_scripts;
             return Array.isArray(scopedScripts) ? scopedScripts : [];
         }
         case SCRIPT_TYPES.PRESET: {
@@ -335,14 +336,14 @@ function sanitizeRegexMacro(x) {
         }) : x;
 }
 
-function resolveRegexString(regexScript) {
+function resolveRegexString(regexScript, { character } = {}) {
     switch (Number(regexScript.substituteRegex)) {
         case substitute_find_regex.NONE:
             return regexScript.findRegex;
         case substitute_find_regex.RAW:
-            return substituteParamsExtended(regexScript.findRegex);
+            return substituteParams(regexScript.findRegex, { name2Override: character?.name });
         case substitute_find_regex.ESCAPED:
-            return substituteParamsExtended(regexScript.findRegex, {}, sanitizeRegexMacro);
+            return substituteParams(regexScript.findRegex, { name2Override: character?.name, postProcessFn: sanitizeRegexMacro });
         default:
             console.warn(`runRegexScript: Unknown substituteRegex value ${regexScript.substituteRegex}. Using raw regex.`);
             return regexScript.findRegex;
@@ -391,12 +392,12 @@ function isRegexScriptActiveForParams(script, { placement, isMarkdown, isPrompt,
     return Array.isArray(script.placement) && script.placement.includes(placement);
 }
 
-function getApplicableRegexScripts(placement, { isMarkdown, isPrompt, isEdit, depth } = {}) {
+function getApplicableRegexScripts(placement, { character, isMarkdown, isPrompt, isEdit, depth } = {}) {
     if (extension_settings.disabledExtensions.includes('regex') || placement === undefined) {
         return [];
     }
 
-    return getRegexScripts({ allowedOnly: true })
+    return getRegexScripts({ allowedOnly: true, character })
         .filter(script => isRegexScriptActiveForParams(script, { placement, isMarkdown, isPrompt, isEdit, depth }));
 }
 
@@ -407,8 +408,8 @@ function hasSubstituteParamToken(value) {
 /**
  * Describes a script for the worker, or returns null when it needs the main thread's macro substitution.
  */
-function toPortableRegexScript(regexScript) {
-    const findRegex = regexFromString(resolveRegexString(regexScript));
+function toPortableRegexScript(regexScript, params) {
+    const findRegex = regexFromString(resolveRegexString(regexScript, params));
     if (!findRegex) {
         return null;
     }
@@ -453,10 +454,10 @@ async function confirmAllowSlowRegexScript(error) {
     return result === POPUP_RESULT.NEGATIVE;
 }
 
-function runRegexScripts(scripts, rawString, { characterOverride } = {}) {
+function runRegexScripts(scripts, rawString, params = {}) {
     let finalString = rawString;
     for (const script of scripts) {
-        finalString = runRegexScript(script, finalString, { characterOverride });
+        finalString = runRegexScript(script, finalString, params);
     }
     return finalString;
 }
@@ -467,9 +468,9 @@ function runRegexScripts(scripts, rawString, { characterOverride } = {}) {
  * @param {regex_placement} placement The placement of the string
  * @param {RegexParams} params The parameters to use for the regex script
  * @returns {string} The regexed string
- * @typedef {{characterOverride?: string, isMarkdown?: boolean, isPrompt?: boolean, isEdit?: boolean, depth?: number }} RegexParams The parameters to use for the regex script
+ * @typedef {{character?: Character, characterOverride?: string, isMarkdown?: boolean, isPrompt?: boolean, isEdit?: boolean, depth?: number }} RegexParams The parameters to use for the regex script
  */
-export function getRegexedString(rawString, placement, { characterOverride, isMarkdown, isPrompt, isEdit, depth } = {}) {
+export function getRegexedString(rawString, placement, params = {}) {
     // WTF have you passed me?
     if (typeof rawString !== 'string') {
         console.warn('getRegexedString: rawString is not a string. Returning empty string.');
@@ -481,8 +482,8 @@ export function getRegexedString(rawString, placement, { characterOverride, isMa
         return finalString;
     }
 
-    const scripts = getApplicableRegexScripts(placement, { isMarkdown, isPrompt, isEdit, depth });
-    finalString = runRegexScripts(scripts, finalString, { characterOverride });
+    const scripts = getApplicableRegexScripts(placement, params);
+    finalString = runRegexScripts(scripts, finalString, params);
 
     return finalString;
 }
@@ -497,7 +498,7 @@ export async function getRegexedStringBatchAsync(items) {
     const results = new Array(items.length);
     const workerTasks = [];
     const workerIndexes = [];
-    // Shared across tasks so the structured clone carries each script once.
+    // Share portable scripts across tasks with the same pattern macro context.
     const portableScripts = new Map();
 
     for (const [index, item] of items.entries()) {
@@ -523,10 +524,17 @@ export async function getRegexedStringBatchAsync(items) {
         }
 
         const portable = scripts.map(script => {
-            if (!portableScripts.has(script)) {
-                portableScripts.set(script, toPortableRegexScript(script));
+            // Only macro-expanded patterns depend on the row's character name.
+            const characterName = Number(script.substituteRegex) === substitute_find_regex.NONE ? undefined : params.character?.name;
+            let characterScripts = portableScripts.get(characterName);
+            if (!characterScripts) {
+                characterScripts = new Map();
+                portableScripts.set(characterName, characterScripts);
             }
-            return portableScripts.get(script);
+            if (!characterScripts.has(script)) {
+                characterScripts.set(script, toPortableRegexScript(script, params));
+            }
+            return characterScripts.get(script);
         });
         const inputHasMacros = hasSubstituteParamToken(rawString);
         if (portable.every(script => script && !(inputHasMacros && script.insertsCaptures))) {
@@ -584,15 +592,15 @@ export async function getRegexedStringAsync(rawString, placement, params = {}) {
  * @param {string} rawString The string to run the regex script on
  * @param {RegexScriptParams} params The parameters to use for the regex script
  * @returns {string} The new string
- * @typedef {{characterOverride?: string}} RegexScriptParams The parameters to use for the regex script
+ * @typedef {{character?: Character, characterOverride?: string}} RegexScriptParams The parameters to use for the regex script
  */
-export function runRegexScript(regexScript, rawString, { characterOverride } = {}) {
+export function runRegexScript(regexScript, rawString, { character, characterOverride = character?.name } = {}) {
     let newString = rawString;
     if (!canRunRegexScript(regexScript) || !rawString) {
         return newString;
     }
 
-    const regexString = resolveRegexString(regexScript);
+    const regexString = resolveRegexString(regexScript, { character });
     const findRegex = RegexProvider.instance.get(regexString);
 
     // The user skill issued. Return with nothing.
@@ -630,7 +638,7 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
         });
 
         // Substitute at the end
-        return substituteParams(replaceWithGroups);
+        return substituteParams(replaceWithGroups, { name2Override: character?.name });
     });
 
     return newString;

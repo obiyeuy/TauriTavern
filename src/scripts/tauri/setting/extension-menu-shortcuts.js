@@ -138,10 +138,9 @@ export async function renderExtensionMenuShortcuts(ids = getExtensionMenuShortcu
 
 export async function openExtensionMenuShortcutsManager() {
     const selected = new Set(getExtensionMenuShortcutIds());
-    const [{ POPUP_RESULT, POPUP_TYPE }, { translate }, { createTauriTavernPanelPopup }] = await Promise.all([
+    const [{ Popup, POPUP_RESULT, POPUP_TYPE }, { translate }] = await Promise.all([
         import('../../popup.js'),
         import('../../i18n.js'),
-        import('./panel-popup.js'),
     ]);
 
     const content = document.createElement('div');
@@ -153,7 +152,8 @@ export async function openExtensionMenuShortcutsManager() {
     hint.textContent = translate('Choose which TauriTavern tools appear in the wand menu beside the message box.');
     content.append(title, hint);
 
-    const popup = createTauriTavernPanelPopup(content, POPUP_TYPE.CONFIRM, '', {
+    // A short list of choices: an ordinary dialog, not a full-screen TauriTavern panel.
+    const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
         okButton: translate('Save'),
         cancelButton: translate('Cancel'),
         leftAlign: true,

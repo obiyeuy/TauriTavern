@@ -15,8 +15,10 @@ import {
     setCharacterFavorite,
     Generate,
     stopGeneration,
+    selectCharacterById,
+    startupReady,
 } from '../script.js';
-import { groups, selected_group, editGroup } from './group-chats.js';
+import { groups, selected_group, editGroup, openGroupById } from './group-chats.js';
 import { favsToHotswap } from './RossAscends-mods.js';
 import { flushPendingSecretWrites } from './secrets.js';
 import { getPresetApplicationPromise, validateVertexAIServiceAccount } from './openai.js';
@@ -221,14 +223,22 @@ function busyReason() {
     return '';
 }
 
-/** Install once after APP_READY; no-op on desktop and web fixtures. */
+/** Install once the character list is printed; no-op on desktop and web fixtures. */
 export function installMobileChatShellRuntime() {
     if (!isMobileHost() || installedShell) return installedShell;
+    if (!startupReady) throw new Error('Mobile chat navigation requires application startup to have begun');
     rolesDirty = true;
     lastCharacterCount = -1;
     installedShell = installMobileChatShell({
         document,
         getChat: currentChat,
+        startupReady,
+        openChat: row => {
+            if (row.matches('.group_select')) return openGroupById(row.dataset.chid || row.dataset.grid);
+            const id = characters.findIndex(character => character.avatar === row.dataset.avatar);
+            if (id < 0) throw new Error('Selected character is no longer available');
+            return selectCharacterById(id, { chatFile: $(row).data('tt-chat-file') });
+        },
         busy: busyReason,
         closePanels: closeNativePanels,
         showCharacters,
@@ -300,6 +310,7 @@ export function installMobileChatShellRuntime() {
     const removeSheetDismiss = installMessageSheetDismiss(document, closeMessageActions);
     const markRolesDirty = () => { rolesDirty = true; };
     const roleMutationEvents = [
+        event_types.SETTINGS_UPDATED,
         event_types.CHARACTER_EDITED,
         event_types.CHARACTER_DELETED,
         event_types.CHARACTER_DUPLICATED,
