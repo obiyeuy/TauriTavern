@@ -196,7 +196,8 @@ body.tt-mobile-chat-shell #top-bar,
 body.tt-mobile-chat-shell #top-settings-holder > .drawer > .drawer-toggle,
 body.tt-mobile-chat-shell #sheldheader,
 body.tt-mobile-chat-shell #rm_button_panel_pin_div,
-body.tt-mobile-chat-shell #lm_button_panel_pin_div { display: none !important; }
+body.tt-mobile-chat-shell #lm_button_panel_pin_div,
+body.tt-mobile-chat-shell #WI_panel_pin_div { display: none !important; }
 body.tt-mobile-chat-shell #top-settings-holder {
     position: fixed; top: 0; left: 0; width: 100%; height: 0; pointer-events: none;
 }
@@ -1055,6 +1056,74 @@ body.tt-mobile-chat-shell #rm_extensions_block[data-tt-active-section] :is(#exte
 body.tt-mobile-chat-shell #rm_extensions_block[data-tt-active-section] :is(#extensions_settings, #extensions_settings2) > [data-tt-active-section] {
     margin: 0; border: 0; border-radius: 0; box-shadow: none;
 }
+
+/* World Info editor toolbar. The book being edited gets a full-width row so its name
+ * stays readable; book actions and entry tools follow as rows of round icon buttons,
+ * and search gets its own row above the sort order. */
+body.tt-mobile-chat-shell #wiTopBlock { flex-direction: column; gap: 12px; }
+body.tt-mobile-chat-shell #wiTopBlock > .range-block { flex: none; width: 100%; }
+body.tt-mobile-chat-shell :is(#wiTopBlock, #world_popup_entries_list .world_entry_edit) .inline-drawer-header {
+    width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--tt-radius-control);
+    background: var(--tt-surface); box-shadow: none;
+}
+body.tt-mobile-chat-shell :is(#wiTopBlock, #world_popup_entries_list .world_entry_edit) .inline-drawer-header :is(b, b span, strong) { font-size: 15px; font-weight: 400; }
+body.tt-mobile-chat-shell #world_popup > .flex-container:has(#world_editor_select),
+body.tt-mobile-chat-shell #world_popup > .flex-container:has(#world_info_search) {
+    flex-wrap: wrap; gap: 4px 2px;
+}
+body.tt-mobile-chat-shell #world_popup > .flex-container:has(#world_editor_select) > small { display: none; }
+body.tt-mobile-chat-shell #world_editor_select,
+body.tt-mobile-chat-shell #world_info_search { order: -1; flex: 1 0 100%; width: 100%; min-width: 0; margin: 0 0 4px; }
+body.tt-mobile-chat-shell #world_info_sort_order { flex: 1 1 0; min-width: 0; margin: 0; }
+body.tt-mobile-chat-shell #world_create_button { margin-inline-end: auto; }
+/* Destructive icon actions are red glyphs, not filled blocks. */
+body.tt-mobile-chat-shell #world_popup_delete { color: var(--tt-danger) !important; background: transparent !important; }
+
+/* World Info entries: a title row (expand, switch, title, status), the position on its
+ * own row, depth / order / trigger chance as three equal fields, then the entry actions. */
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .world_entry_form > .inline-drawer > .inline-drawer-header {
+    flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; padding: 8px !important;
+}
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .world_entry_thin_controls { flex: 1 0 100%; align-items: flex-start !important; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .world_entry_thin_controls > :is(.inline-drawer-toggle, .killSwitch) { margin-top: 14px; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .world_entry_thin_controls > .flex-container { flex-wrap: wrap; min-width: 0; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .WIEntryTitleAndStatus { flex: 1 0 100%; min-width: 0; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .WIEnteryHeaderControls {
+    display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; flex: 1 0 100%; margin: 0;
+}
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .WIEnteryHeaderControls > .world_entry_form_radios { grid-column: 1 / -1; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .WIEnteryHeaderControls > .world_entry_form_control { width: auto; min-width: 0; margin: 0; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .WIEnteryHeaderControls :is(input, select) { width: 100%; max-width: none; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry .delete_entry_button { color: var(--tt-danger) !important; }
+
+/* An open entry is one column of fields: keywords full width with the logic between
+ * them, two short fields per row, the content toggles under the content heading. */
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flex-container:has(> .world_entry_form_control, > .flex4, > .flex2) { flex-wrap: wrap; align-items: flex-end; }
+/* st-tailwind's .flex2 is !important. */
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit :is(.world_entry_form_control, .flex4, .flex2) { flex: 1 1 calc(50% - 10px) !important; min-width: 0; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flexGap10 > .flex4 { flex: 1 0 100% !important; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flexGap10 > .flex2 { flex: 1 1 calc(25% - 10px) !important; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit select[multiple] { color: var(--tt-text); background: var(--tt-field); border: 0; border-radius: var(--tt-radius-control); }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit select[multiple] option:not(:checked) { color: inherit; background: transparent; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit :is(.keyprimary, .keysecondary, .world_entry_thin_controls, .world_entry_thin_controls > .world_entry_form_control) { flex: 1 0 100%; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .flex-container:has(> .keyprimary) > .world_entry_form_control:not(.keyprimary, .keysecondary) { flex: 1 0 100%; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit :is(.world_entry_form_control, .flex4, .flex2) :is(input.text_pole, select, textarea) { width: 100%; max-width: none; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit .world_entry_form_control > small.textAlignCenter { text-align: start; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit label > small > span.justifySpaceBetween { flex-wrap: wrap; gap: 4px 12px; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit label > small > span.justifySpaceBetween > div.flex-container { flex: 1 0 100%; flex-direction: column; }
+body.tt-mobile-chat-shell #world_popup_entries_list .world_entry_edit label > small > span.justifySpaceBetween > div.flex-container > * { width: 100%; }
+
+/* Persona management: search gets its own row, then create / sort / grid view, and the
+ * page selector below; the current persona's name gets a full row above its actions. */
+body.tt-mobile-chat-shell .persona_management_left_column > .flex-container:has(#persona_search_bar) { flex-wrap: wrap; gap: 8px; }
+body.tt-mobile-chat-shell #persona_search_bar { order: -1; flex: 1 0 100% !important; }
+body.tt-mobile-chat-shell #persona_sort_order { flex: 1 1 0; min-width: 0; }
+body.tt-mobile-chat-shell #persona_pagination_container { order: 5; flex: 1 0 100%; }
+body.tt-mobile-chat-shell #persona_controls { flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+body.tt-mobile-chat-shell #persona_controls > .persona_name { flex: 1 0 100%; margin: 0; font-size: 17px; }
+body.tt-mobile-chat-shell #persona_controls > .persona_controls_buttons_block { flex: 1 1 auto; flex-wrap: nowrap; }
+body.tt-mobile-chat-shell #persona_controls > label { flex: 1 0 100%; height: auto; }
+body.tt-mobile-chat-shell #persona_delete_button { color: var(--tt-danger) !important; background: transparent !important; }
 
 /* Regex as a Telegram settings page. Every block is a flush white section on the page
  * background: actions and the embedded-regex policy first, then presets and the three
