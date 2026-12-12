@@ -4748,6 +4748,7 @@
     "Chat could not be renamed.": "未能重命名聊天。",
     "Chat renamed, but the current chat could not be reloaded.": "聊天已重命名，但未能重新加载当前聊天。",
     "Recent chats could not be refreshed.": "未能刷新最近聊天。",
+    "Chat previews could not be loaded.": "未能加载聊天预览。",
     "Text editor": "文本编辑器",
     "Used in this chat": "在本聊天中使用过",
     "Show only favorites": "仅显示收藏",

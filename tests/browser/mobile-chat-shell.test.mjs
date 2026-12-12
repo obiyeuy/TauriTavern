@@ -10,6 +10,13 @@ async function expandSettingsGroups(document) {
     })));
 }
 
+/** Previews show the chat's full last message, so the stored chat carries the text under test. */
+function setLastReply(fixture, mes) {
+    const records = fixture.chatFiles.get('review-chat').split('\n').map(line => JSON.parse(line));
+    records[records.length - 1] = { ...records.at(-1), mes };
+    fixture.chatFiles.set('review-chat', records.map(record => JSON.stringify(record)).join('\n'));
+}
+
 function waitForPreview(window, text) {
     return new Promise(resolve => {
         const observer = new window.MutationObserver(check);
@@ -25,7 +32,7 @@ function waitForPreview(window, text) {
 }
 
 test('mobile navigation uses native drawers, protects saves and respects dialog back priority', async context => {
-    const { window, load, getModule, startHost } = await createBrowserRuntime({ identity: HOSTS.android });
+    const { window, fixture, load, getModule, startHost } = await createBrowserRuntime({ identity: HOSTS.android });
     context.after(() => window.happyDOM.close());
     // The harness disables CSS and happy-dom reports rects even for hidden
     // nodes. Model only the native overlay roots' initial display here.
@@ -45,14 +52,15 @@ test('mobile navigation uses native drawers, protects saves and respects dialog 
     const main = (await load('script.js')).namespace;
     const { eventSource, event_types } = getModule('scripts/events.js').namespace;
     const ready = new Promise(resolve => eventSource.once(event_types.APP_READY, resolve));
-    window.jQuery.holdReady(false);
-    await Promise.race([ready, failed]);
     const originalFetch = window.fetch;
+    const recentReply = 'A recent reply. <style>private CSS</style><script>window.BAD_PREVIEW = true</script>';
+    setLastReply(fixture, recentReply);
     window.fetch = async (input, options) => input === '/api/chats/recent'
         ? new window.Response(JSON.stringify([{ avatar: 'Review.png', file_name: 'review-chat.jsonl',
-            mes: 'A recent reply. <style>private CSS</style><script>window.BAD_PREVIEW = true</script>',
-            last_mes: Date.now(), chat_items: 2 }]))
+            mes: recentReply, last_mes: Date.now(), chat_items: 2 }]))
         : originalFetch(input, options);
+    window.jQuery.holdReady(false);
+    await Promise.race([ready, failed]);
     const runtime = (await load('scripts/mobile-chat-shell-runtime.js')).namespace;
     const shell = runtime.installMobileChatShellRuntime();
     const document = window.document;
@@ -205,7 +213,7 @@ test('mobile navigation uses native drawers, protects saves and respects dialog 
 });
 
 test('mobile navigation renders before slow summaries and chat extension hooks finish', async context => {
-    const { window, load, getModule, startHost } = await createBrowserRuntime({ identity: HOSTS.android });
+    const { window, fixture, load, getModule, startHost } = await createBrowserRuntime({ identity: HOSTS.android });
     context.after(() => window.happyDOM.close());
     for (const id of ['dialogue_popup', 'shadow_select_chat_popup', 'character_popup',
         'logprobsViewer', 'floatingPrompt', 'cfgConfig', 'dialogue_del_mes']) {
@@ -233,6 +241,7 @@ test('mobile navigation renders before slow summaries and chat extension hooks f
     const originalFetch = window.fetch;
     const recentEntered = Promise.withResolvers();
     const recentFinished = Promise.withResolvers();
+    setLastReply(fixture, 'Updated preview');
     const previewUpdated = waitForPreview(window, 'Updated preview');
     context.after(() => recentFinished.resolve());
     window.fetch = async (input, options) => {

@@ -300,6 +300,7 @@ export function installMobileChatShellRuntime() {
     const removeSheetDismiss = installMessageSheetDismiss(document, closeMessageActions);
     const markRolesDirty = () => { rolesDirty = true; };
     const roleMutationEvents = [
+        event_types.SETTINGS_UPDATED,
         event_types.CHARACTER_EDITED,
         event_types.CHARACTER_DELETED,
         event_types.CHARACTER_DUPLICATED,

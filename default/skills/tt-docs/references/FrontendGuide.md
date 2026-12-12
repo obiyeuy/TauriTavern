@@ -33,6 +33,8 @@
 
 核心应用的 `APP_READY` 允许列表和设置先显示。该事件的监听器执行完成后，`extensions.js` 发布 deferred third-party 激活任务；聊天选择、加载和生成共同等待它，激活失败时传播同一错误。桌面恢复上次聊天也在激活后进行，tokenizer/scraper 初始化独立执行。`APP_READY` 启动钩子可以调用聊天 API，所以任务发布前的调用保持原有语义，避免等待自身事件完成。具体顺序见[第三方扩展](CurrentState/ThirdPartyExtensions.md#21-发现与激活)。
 
+移动端聊天列表仍先用原生角色数据渲染，再异步补充最近聊天。`/api/chats/recent` 的摘要已截成末尾 400 字，不能用于匹配完整隐藏块；当前分页中有最近聊天的角色行通过既有 `api.chat.open(ref).locate.findLastMessage({ scanLimit: 1 })` 读取完整末条消息。已授权局部正则的浅层角色先经 `unshallowCharacter()` 加载，随后复用正则引擎的批量入口，传入该行角色、`AI_OUTPUT`、`isMarkdown: true` 与末条消息深度 0，沿同一全局／预设／局部授权链转换后再做原有纯文本清理。空转换不回填原摘要；读取或转换失败由列表刷新入口报告，过期列表和已移除行不接受迟到结果，不改变当前聊天选择。设置保存沿现有 `rolesDirty` 失效入口，使正则和预设调整在返回列表时重算。
+
 语言偏好与翻译词典是不同语义。`i18n.js` 的公开 `getCurrentLocale()` 保持原保存值或浏览器地区码的小写返回，日期／时长格式化和扩展资源的 `${locale}` 插值继续使用它。核心词典选择、扩展 `manifest.i18n` 文件选择共用内部 `locale-matcher.js::matchLocale()`，各自提供实际可用的语言 ID；精确匹配优先，再按 `Intl.Locale` 的同语言、同文字脚本匹配可用词典并优先相同区域。`zh-Hans-SG` 可使用 `zh-cn`，`zh-Hant-HK` 使用 `zh-tw`，不存在的脚本不猜另一种中文。核心英文仍使用源码文案，扩展保留其显式 `default` 文件。加载、`addLocaleData()`、已保存语言的选择框和缺失翻译报告使用同一派生 ID，不重写原偏好或添加另一份语言状态。
 
 ### 2.1 宿主身份
