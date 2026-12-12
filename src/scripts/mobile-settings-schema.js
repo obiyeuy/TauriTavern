@@ -494,6 +494,28 @@ export const backgroundPage = {
     linkLabel: 'Manage background folders',
 };
 
+/**
+ * Each extension renders one root into the settings columns. Third-party roots do not
+ * always carry `extension_container` (Tavern Helper renders `#tavern_helper`).
+ */
+const EXTENSION_SETTINGS_ROOT = '#extensions_settings > [id], #extensions_settings2 > [id]';
+
+/**
+ * What the card brings besides its definition: embedded regex (toggled through
+ * the regex panel's own per-character switch) and a way into Tavern Helper,
+ * which keeps its script permissions itself.
+ */
+function cardExtrasSection(document) {
+    const regexToggle = document.getElementById('regex_scoped_toggle');
+    const hasRegex = document.getElementById('saved_scoped_scripts')?.childElementCount > 0;
+    const helper = document.getElementById('tavern_helper')?.closest(EXTENSION_SETTINGS_ROOT);
+    const rows = [
+        hasRegex && regexToggle && { element: regexToggle, label: 'Embedded regex' },
+        helper && { page: 'native:rm_extensions_block', anchor: helper.id, label: 'Tavern Helper scripts' },
+    ].filter(Boolean);
+    return rows.length ? { title: 'Card extras', rows } : null;
+}
+
 export function characterProfileSections(document) {
     const rows = list => shownRows(document, list, 'right-nav-panel');
     const nameInput = document.getElementById('character_name_pole');
@@ -519,6 +541,7 @@ export function characterProfileSections(document) {
             { id: 'firstmessage_textarea', label: 'First message' },
             { id: 'mes_example_textarea', label: 'Example dialogue' },
         ]) },
+        cardExtrasSection(document),
         { title: 'Prompts and notes', collapsed: true, rows: rows([
             { id: 'creator_notes_textarea', label: 'Creator notes' },
             { id: 'depth_prompt_prompt', label: 'Character note' },
@@ -529,8 +552,10 @@ export function characterProfileSections(document) {
     ].filter(Boolean);
 }
 
+// No nativePanel: the page keeps its own id (character-card / character-create), so
+// preparation selects that character's editor and "More character tools" opens it,
+// instead of the character list that right-nav-panel shows.
 export const characterProfilePage = {
-    nativePanel: 'right-nav-panel',
     searchable: false,
     sections: characterProfileSections,
     footer: 'Avatar cropping, alternate greetings, lorebook binding and card export.',
@@ -543,7 +568,7 @@ export const characterProfilePage = {
  */
 export function extensionSections(document) {
     const rows = list => shownRows(document, list, 'rm_extensions_block');
-    const installed = [...document.querySelectorAll('#extensions_settings > .extension_container[id], #extensions_settings2 > .extension_container[id]')]
+    const installed = [...document.querySelectorAll(EXTENSION_SETTINGS_ROOT)]
         .map(container => {
             const title = container.querySelector('.inline-drawer-header b, h3, h4')?.textContent.replace(/[\s?？]+$/g, '').trim();
             return title && { page: 'native:rm_extensions_block', anchor: container.id, label: title };
