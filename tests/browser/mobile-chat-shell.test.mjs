@@ -212,6 +212,99 @@ test('mobile navigation uses native drawers, protects saves and respects dialog 
     assert.equal(document.getElementById('tt-chat-tabs'), null);
 });
 
+test('early mobile navigation waits for all startup extensions and abandons only the current opening', async context => {
+    const { window, load, getModule, startHost } = await createBrowserRuntime({ identity: HOSTS.android });
+    const discovery = Promise.withResolvers();
+    const deferred = Promise.withResolvers();
+    const deferredEntered = Promise.withResolvers();
+    const chatEntered = Promise.withResolvers();
+    const finishChatEvent = Promise.withResolvers();
+    let runtime;
+    context.after(async () => {
+        discovery.resolve();
+        deferred.resolve();
+        finishChatEvent.resolve();
+        runtime?.disposeMobileChatShellRuntime();
+        await window.happyDOM.close();
+    });
+    const { failed } = captureBrowserErrors(window);
+    await startHost();
+    const main = (await load('script.js')).namespace;
+    const { eventSource, event_types } = getModule('scripts/events.js').namespace;
+    const fetch = window.fetch;
+    window.fetch = async (input, options) => {
+        const url = String(input);
+        if (url === '/api/extensions/discover') await discovery.promise;
+        if (url.endsWith('/third-party/web-host-fixture/startup.json')) {
+            deferredEntered.resolve();
+            await deferred.promise;
+            return new window.Response('{}');
+        }
+        const response = await fetch(input, options);
+        if (url.endsWith('/third-party/web-host-fixture/manifest.json')) {
+            return new window.Response(JSON.stringify({ ...await response.json(), i18n: { default: 'startup.json' } }));
+        }
+        return response;
+    };
+    let appReady = false;
+    let selections = 0;
+    eventSource.on(event_types.APP_READY, () => { appReady = true; });
+    eventSource.on(event_types.CHARACTER_SELECTED, () => { selections++; });
+    const pauseChatEvent = async () => {
+        chatEntered.resolve();
+        await finishChatEvent.promise;
+    };
+    eventSource.on(event_types.CHAT_CHANGED, pauseChatEvent);
+    const shellVisible = new Promise(resolve => {
+        const observer = new window.MutationObserver(() => {
+            if (window.document.body.dataset.ttChatView !== 'roles') return;
+            observer.disconnect();
+            resolve();
+        });
+        context.after(() => observer.disconnect());
+        observer.observe(window.document.body, { attributes: true });
+    });
+    window.jQuery.holdReady(false);
+    await Promise.race([shellVisible, failed]);
+    runtime = (await load('scripts/mobile-chat-shell-runtime.js')).namespace;
+    const shell = runtime.installMobileChatShellRuntime();
+    await shell.ready;
+    const document = window.document;
+    assert.equal(document.documentElement.classList.contains('tt-mobile-booting'), false);
+    assert.equal(appReady, false, 'The list is usable while system extensions are still loading');
+    document.querySelector('#rm_print_characters_block .character_select').click();
+    assert.equal(document.body.dataset.ttChatView, 'chat');
+    assert.match(document.getElementById('tt-chat-subtitle').textContent, /Loading extensions|正在加载扩展/);
+    assert.equal(main.this_chid, undefined, 'An early selection must not start a partially initialized chat');
+    await shell.navigate('roles');
+    assert.equal(document.body.dataset.ttChatLoading, undefined);
+
+    discovery.resolve();
+    await Promise.race([deferredEntered.promise, failed]);
+    assert.equal(appReady, true);
+    assert.equal(main.this_chid, undefined, 'Leaving before startup completes cancels the queued selection');
+    assert.equal(selections, 0);
+    document.querySelector('#rm_print_characters_block .character_select').click();
+    assert.match(document.getElementById('tt-chat-subtitle').textContent, /Loading extensions|正在加载扩展/,
+        'APP_READY alone does not mean deferred third-party renderers are active');
+    assert.equal(main.this_chid, undefined);
+    deferred.resolve();
+    await Promise.race([main.startupReady, failed]);
+    await Promise.race([chatEntered.promise, failed]);
+    assert.equal(window.webHostFixtureActivated, true, 'The selected chat reaches its events only after the renderer activates');
+    await shell.navigate('roles');
+    const selected = new Promise(resolve => eventSource.once(event_types.CHARACTER_SELECTED, resolve));
+    finishChatEvent.resolve();
+    await Promise.race([selected, failed]);
+    assert.equal(document.body.dataset.ttChatView, 'roles', 'A late chat event cannot undo leaving the opening');
+    await shell.navigate('more');
+    await shell.navigate('roles');
+    eventSource.removeListener(event_types.CHAT_CHANGED, pauseChatEvent);
+    await main.selectCharacterById(0);
+    assert.equal(document.body.dataset.ttChatView, 'chat', 'A completed abandoned request cannot suppress later chat navigation');
+    assert.equal(selections, 2);
+});
+
 test('mobile navigation renders before slow summaries and chat extension hooks finish', async context => {
     const { window, fixture, load, getModule, startHost } = await createBrowserRuntime({ identity: HOSTS.android });
     context.after(() => window.happyDOM.close());

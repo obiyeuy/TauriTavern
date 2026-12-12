@@ -1139,6 +1139,12 @@ async function fetchSettingsSnapshot() {
     return response.json();
 }
 
+/**
+ * The actual startup task, including deferred extension activation.
+ * @type {Promise<void> | undefined}
+ */
+export let startupReady;
+
 //MARK: firstLoadInit
 async function firstLoadInit() {
     const startupStatus = createStartupStatusOverlay();
@@ -14550,7 +14556,12 @@ jQuery(async function () {
     });
 
     // Added here to prevent execution before script.js is loaded and get rid of quirky timeouts
-    await firstLoadInit();
+    const startup = firstLoadInit();
+    startupReady = startup.then(waitForStartupExtensions);
+    // Startup reports both core and extension failures; retain the same rejection
+    // for a user opening a chat without reporting it a second time here.
+    void startupReady.catch(() => {});
+    await startup;
     initializeShareTargetImport({
         importFromExternalUrl,
         processDroppedFiles,

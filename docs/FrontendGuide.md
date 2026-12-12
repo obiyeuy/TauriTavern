@@ -31,7 +31,7 @@
    - 安装后端错误桥并等待 `BackendReadiness`
    - Tauri 就绪后安装窗口快照与窗口背景发布（仅移动端）
 
-核心应用的 `APP_READY` 允许列表和设置先显示。该事件的监听器执行完成后，`extensions.js` 发布 deferred third-party 激活任务；聊天选择、加载和生成共同等待它，激活失败时传播同一错误。桌面恢复上次聊天也在激活后进行，tokenizer/scraper 初始化独立执行。`APP_READY` 启动钩子可以调用聊天 API，所以任务发布前的调用保持原有语义，避免等待自身事件完成。具体顺序见[第三方扩展](CurrentState/ThirdPartyExtensions.md#21-发现与激活)。
+移动端外壳在首次 `CHARACTER_PAGE_LOADED` 时安装，原生列表准备好即移除启动遮罩；列表、搜索与设置可以在扩展激活期间使用。`APP_READY` 的监听器执行完成后，`extensions.js` 发布唯一的 deferred third-party 激活任务，聊天 API 与生成共同等待它。`script.js` 的 `startupReady` 直接串联核心启动任务与这项扩展任务，外壳的用户选卡、加载提示与聊天加载计时均等待它，不另从 `APP_READY` 推断扩展就绪。离开打开中的聊天会放弃该次请求，完成后的事件不会把用户拉回聊天；请求结束后不影响后续导航。`APP_READY` 启动钩子仍可等待聊天 API，避免等待自身事件完成。激活失败保留并传播同一错误，列表与设置保持可用。桌面恢复上次聊天也在激活后进行，tokenizer/scraper 初始化独立执行。具体顺序见[第三方扩展](CurrentState/ThirdPartyExtensions.md#21-发现与激活)。
 
 移动端聊天列表仍先用原生角色数据渲染，再异步补充最近聊天。`/api/chats/recent` 的摘要已截成末尾 400 字，不能用于匹配完整隐藏块；当前分页中有最近聊天的角色行通过既有 `api.chat.open(ref).locate.findLastMessage({ scanLimit: 1 })` 读取完整末条消息。已授权局部正则的浅层角色先经 `unshallowCharacter()` 加载，随后复用正则引擎的批量入口，传入该行角色、`AI_OUTPUT`、`isMarkdown: true` 与末条消息深度 0，沿同一全局／预设／局部授权链转换后再做原有纯文本清理。空转换不回填原摘要；读取或转换失败由列表刷新入口报告，过期列表和已移除行不接受迟到结果，不改变当前聊天选择。设置保存沿现有 `rolesDirty` 失效入口，使正则和预设调整在返回列表时重算。
 

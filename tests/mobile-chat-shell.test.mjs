@@ -1095,6 +1095,7 @@ test('点击角色行立即乐观切入聊天顶栏，不回闪旧角色名并�
         getChat: () => ({ title: currentTitle, status: '在线', avatar: '/chars/old.png' }),
         busy: () => '',
         closePanels() {},
+        openChat: async () => {},
         showCharacters: async () => {},
         showHistory: async () => {},
         showPanel: async () => {},
