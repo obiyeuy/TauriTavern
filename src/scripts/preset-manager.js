@@ -925,7 +925,7 @@ class PresetManager {
  * Selects a preset by name for current API.
  * @param {any} _ Named arguments
  * @param {string} name Unnamed arguments
- * @returns {Promise<string>} Selected or current preset name
+ * @returns {Promise<string>} Selected/current preset name, or empty when the requested name has no match
  */
 async function presetCommandCallback(_, name) {
     const shouldReconnect = online_status !== 'no_connection' && !isConnectionValidationSuspended();
@@ -970,8 +970,8 @@ async function presetCommandCallback(_, name) {
         const fuzzyMatch = fuse.search(name);
 
         if (!fuzzyMatch.length) {
-            console.warn(`WARN: Preset found with name ${name}`);
-            return currentPreset;
+            console.warn(`Preset not found with name ${name}`);
+            return '';
         }
 
         const fuzzyPresetName = fuzzyMatch[0].item;
@@ -1007,7 +1007,7 @@ export async function initPresetManager() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'preset',
         callback: presetCommandCallback,
-        returns: 'current preset',
+        returns: 'preset name, or empty if no match',
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
                 description: 'name',
@@ -1018,6 +1018,9 @@ export async function initPresetManager() {
         helpString: `
             <div>
                 Sets a preset by name for the current API. Gets the current preset if no name is provided.
+            </div>
+            <div>
+                If no preset matches, the current selection stays unchanged and the command returns an empty string.
             </div>
             <div>
                 <strong>Example:</strong>
