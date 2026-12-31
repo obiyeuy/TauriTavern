@@ -2,6 +2,28 @@
 
 import { createResourceLease } from './resource-lease.js';
 
+/**
+ * @typedef {(input: {
+ *   message: any;
+ *   messageId: number;
+ *   frontendSourceHandoffEvent: string | null;
+ *   materializeOptions: any;
+ *   signal: AbortSignal;
+ * }) => any} MessageMaterializer
+ */
+
+/** @param {any} result */
+function normalizeMaterializedElement(result) {
+    const element = result instanceof HTMLElement ? result : result?.[0];
+    if (!(element instanceof HTMLElement) || !element.matches('.mes')) {
+        throw new Error('ChatSurface materializer must return a .mes HTMLElement');
+    }
+    if (element.isConnected || element.parentNode !== null) {
+        throw new Error('ChatSurface materializer must return a parentless .mes element');
+    }
+    return element;
+}
+
 /** @param {HTMLElement} element */
 export function requireMessageContent(element) {
     const content = element.querySelector('.mes_text');
@@ -72,27 +94,56 @@ export function assertCommittedResidencies(residencies, projection, domAdapter) 
     assertActiveRuntimeSources(desired);
 }
 
-function createMountLease() {
-    return createResourceLease();
-}
-
 export function createContentLease() {
     return createResourceLease();
 }
 
-/** @param {{ mountKey: string; messageId: number; message: any; element: HTMLElement; content: HTMLElement }} input */
-export function createMessageResidency({ mountKey, messageId, message, element, content }) {
-    return {
-        mountKey,
-        messageId,
-        message,
-        element,
-        contentElement: content,
-        contentParent: content.parentElement,
-        runtimeSources: Object.freeze([]),
-        mountLease: createMountLease(),
-        contentLease: createContentLease(),
-    };
+/**
+ * @param {{
+ *   mountKey: string;
+ *   messageId: number;
+ *   message: any;
+ *   frontendSourceHandoffEvent: string | null;
+ *   materializeOptions: any;
+ * }} input
+ * @param {MessageMaterializer} materializeMessage
+ */
+export function materializeMessageResidency({
+    mountKey,
+    messageId,
+    message,
+    frontendSourceHandoffEvent,
+    materializeOptions,
+}, materializeMessage) {
+    const mountLease = createResourceLease();
+    try {
+        const element = normalizeMaterializedElement(materializeMessage({
+            message,
+            messageId,
+            frontendSourceHandoffEvent,
+            materializeOptions,
+            signal: mountLease.signal,
+        }));
+        const content = requireMessageContent(element);
+        return {
+            mountKey,
+            messageId,
+            message,
+            element,
+            contentElement: content,
+            contentParent: content.parentElement,
+            runtimeSources: Object.freeze([]),
+            mountLease,
+            contentLease: createContentLease(),
+        };
+    } catch (error) {
+        try {
+            mountLease.close('mount-materialization-failed');
+        } catch {
+            // Preserve the materialization error which caused the discard.
+        }
+        throw error;
+    }
 }
 
 /**

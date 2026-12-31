@@ -115,12 +115,32 @@ export class AudioPlayer {
      * @returns {void}
      */
     setupDOMObserver() {
+        const observeParents = () => {
+            this.observer.disconnect();
+            const parents = new Set();
+            for (const element of [this.audio, this.container]) {
+                const root = element.getRootNode();
+                if (root !== element.ownerDocument) {
+                    parents.add(root);
+                }
+                parents.add(element.closest('#chat') ?? element.ownerDocument.body ?? element.ownerDocument);
+            }
+            for (const parent of parents) {
+                this.observer.observe(parent, { childList: true, subtree: true });
+            }
+        };
+
         // Watch for removal of audio or container from DOM
         this.observer = new MutationObserver((mutations) => {
             for (const mutation of mutations) {
                 for (const node of mutation.removedNodes) {
                     if (node === this.audio || node === this.container ||
                         node.contains?.(this.audio) || node.contains?.(this.container)) {
+                        // Preparation moves and moves between connected views retain the player.
+                        if (node.parentNode && (!mutation.target.isConnected || node.isConnected)) {
+                            observeParents();
+                            continue;
+                        }
                         this.destroy();
                         return;
                     }
@@ -128,12 +148,7 @@ export class AudioPlayer {
             }
         });
 
-        // Observe the parent nodes
-        const chatParent = this.audio.closest('#chat') ?? document.body;
-
-        if (chatParent) {
-            this.observer.observe(chatParent, { childList: true, subtree: true });
-        }
+        observeParents();
     }
 
     /**
@@ -589,7 +604,7 @@ export class AudioPlayer {
         }
 
         // Pause and clear audio
-        this.pause();
+        this.audio.pause();
         this.audio.src = '';
 
         // Remove all event listeners
