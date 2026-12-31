@@ -1527,7 +1527,7 @@ function activateLazyLoader() {
                     const bg = parentThumbnail.getAttribute('bgfile');
                     const isCustom = parentThumbnail.getAttribute('custom') === 'true';
                     const isAnimated = parentThumbnail.getAttribute('animated') === 'true';
-                    resolveImageUrl(bg, isCustom, isAnimated)
+                    getBackgroundThumbnailUrl(bg, isCustom, isAnimated)
                         .then(url => { clipper.style.backgroundImage = url; })
                         .catch(error => {
                             console.error('Error resolving background image:', error);
@@ -1579,7 +1579,7 @@ function getStaticBackgroundThumbnailUrl(fileName) {
  * @param {boolean|null} [isAnimated=null] Is the background animated (from metadata). If null, infers from extension.
  * @returns {Promise<string>} CSS URL of the background
  */
-async function resolveImageUrl(bg, isCustom, isAnimated = null) {
+export async function getBackgroundThumbnailUrl(bg, isCustom, isAnimated = null) {
     // If isAnimated is not provided (null), fall back to extension-based heuristic
     let animated = isAnimated;
     if (animated === null) {

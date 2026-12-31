@@ -244,6 +244,7 @@ const presetButton = (document, kind, manager, label) => {
 function shownRows(document, rows, panelId = 'AdvancedFormatting') {
     const panel = document.getElementById(panelId);
     return rows.filter(Boolean).filter(row => {
+        if (row.profileHeader || row.wallpaperGallery || row.loreEntry || row.subpage) return true;
         const element = row.element || row.pick || (typeof row.status === 'object' ? row.status : null)
             || document.getElementById(typeof row.action === 'string' ? row.action : row.id);
         return element && (element.type === 'file' || shownWithin(element, panel));
@@ -406,16 +407,24 @@ export const personaPage = {
 };
 
 /**
- * World info: which lorebooks are active and how they activate, then the
- * lorebook being edited. Entries stay in the native editor, which already
- * pages and edits them; this page links to it.
+ * World info: active lorebooks, direct entry list with Telegram switches and
+ * entry editor sheet, plus lorebook actions and activation settings.
  */
 export function worldInfoSections(document) {
     const rows = list => shownRows(document, list, 'WorldInfo');
+    const entries = [...document.querySelectorAll('#world_popup_entries_list .world_entry')]
+        .map(loreEntry => ({ loreEntry }));
     return [
         { title: 'Active World Info', rows: rows([{ id: 'world_info', label: 'Active lorebooks' }]),
             note: 'Active lorebooks apply to every chat.' },
-        { title: 'Activation Settings', rows: rows([
+        { title: 'Edit Lorebook', rows: rows([
+            { id: 'world_editor_select', label: 'Lorebook' },
+            { action: 'world_popup_new', label: 'New Entry' },
+            { action: 'world_create_button', label: 'Create New World Info' },
+            { action: 'world_import_button', label: 'Import World Info' },
+        ]) },
+        entries.length && { title: 'Entries', rows: entries },
+        { title: 'Activation Settings', collapsed: true, rows: rows([
             { id: 'world_info_depth', label: 'Scan Depth' },
             { id: 'world_info_budget', label: 'Context %' },
             { id: 'world_info_budget_cap', label: 'Budget Cap' },
@@ -430,66 +439,115 @@ export function worldInfoSections(document) {
             { id: 'world_info_use_group_scoring' },
             { id: 'world_info_overflow_alert' },
         ]) },
-        { title: 'Edit Lorebook', rows: rows([
-            { id: 'world_editor_select', label: 'Lorebook' },
-            { action: 'world_popup_new', label: 'New Entry' },
-            { action: 'world_create_button', label: 'Create New World Info' },
-            { action: 'world_import_button', label: 'Import World Info' },
+        { title: 'Manage Lorebook', collapsed: true, rows: rows([
             { action: 'world_popup_export', label: 'Export World Info' },
             { action: 'world_popup_name_button', label: 'Rename World Info' },
             { action: 'world_duplicate', label: 'Duplicate World Info' },
             { action: 'world_popup_delete', label: 'Delete World Info' },
         ]) },
-    ];
+    ].filter(Boolean);
 }
 
 export const worldInfoPage = {
     sections: worldInfoSections,
-    footer: 'Open the original editor to edit entries.',
-    linkLabel: 'Edit entries',
+    footer: 'Advanced entry sorting, inclusion groups and bulk tools.',
+    linkLabel: 'Advanced lorebook editor',
 };
 
 /**
- * Backgrounds: Telegram puts wallpaper options above the gallery. The image
- * gallery itself (folders, lazy thumbnails, per-image menus) stays native.
+ * Backgrounds: Telegram live chat wallpaper preview, fitting options, and an
+ * edge-to-edge 3-column wallpaper grid bound directly to native thumbnails.
  */
 export function backgroundSections(document) {
     const rows = list => shownRows(document, list, 'Backgrounds');
+    const hasGallery = Boolean(document.querySelector('#bg_menu_content .bg_example, #bg_custom_content .bg_example'));
     return [
+        hasGallery && { flush: true, rows: [{ wallpaperGallery: true }] },
         { title: 'Chat background', rows: rows([
             { id: 'background_fitting', label: 'Background Fitting' },
             { action: 'auto_background', label: 'Auto-select background' },
             { action: 'add_bg_button', label: 'Upload a background' },
         ]) },
-    ];
+    ].filter(Boolean);
 }
 
 export const backgroundPage = {
     sections: backgroundSections,
-    footer: 'Pick, rename, lock and organize backgrounds in the gallery.',
-    linkLabel: 'Choose a background',
+    footer: 'Rename, lock or organize backgrounds into folders.',
+    linkLabel: 'Manage background folders',
 };
 
 /**
- * Extensions: install and manage here; each extension's own settings are
- * rendered by that extension into the native panel, so they stay there.
+ * Extensions: install and manage here; each installed extension opens in its
+ * own clean Telegram subpage instead of one giant cluttered drawer.
  */
 export function extensionSections(document) {
     const rows = list => shownRows(document, list, 'rm_extensions_block');
-    const installed = document.querySelectorAll('#extensions_settings > .extension_container, #extensions_settings2 > .extension_container').length;
+    const containers = [...document.querySelectorAll('#extensions_settings > .extension_container, #extensions_settings2 > .extension_container')];
+    const extRows = containers.map((container, index) => {
+        const header = container.querySelector('.inline-drawer-header b, .inline-drawer-header strong, .inline-drawer-header span, .inline-drawer-header');
+        const label = (header?.textContent || container.id || `Extension ${index + 1}`).replace(/\s+/g, ' ').trim();
+        return label ? { subpage: `extension:${index}`, label } : null;
+    }).filter(Boolean);
     return [
         { title: 'Extensions', rows: rows([
             { action: 'extensions_details', label: 'Manage extensions' },
             { action: 'third_party_extension_button', label: 'Install extension' },
             { id: 'extensions_notify_updates' },
-        ]), note: installed ? '' : 'Extension settings appear in the full panel once installed.' },
-    ];
+        ]), note: extRows.length ? '' : 'Installed extensions with settings will appear below.' },
+        extRows.length && { title: 'Installed extensions', rows: extRows },
+    ].filter(Boolean);
 }
 
 export const extensionPage = {
     sections: extensionSections,
-    footer: 'Each extension keeps its own settings in the full panel.',
-    linkLabel: 'Extension settings',
+    footer: 'Open all extension panels together if an extension shares cross-panel controls.',
+    linkLabel: 'All extension panels',
+};
+
+/**
+ * Character profile & editor: Telegram contact profile header + clean grouped
+ * definition fields bound directly to native #form_create inputs.
+ */
+export function characterProfileSections(document) {
+    const rows = list => shownRows(document, list, 'right-nav-panel');
+    const nameInput = document.getElementById('character_name_pole');
+    const avatarPreview = document.getElementById('avatar_load_preview');
+    return [
+        nameInput && {
+            flush: true,
+            rows: [{
+                profileHeader: true,
+                name: () => nameInput.value,
+                subtitle: () => document.getElementById('character_version_pole')?.value || '',
+                image: () => {
+                    const src = avatarPreview?.getAttribute('src') || '';
+                    return src && !src.endsWith('ai4.png') ? src : '';
+                },
+            }],
+        },
+        { title: 'Character definition', rows: rows([
+            { id: 'character_name_pole', label: 'Name' },
+            { id: 'description_textarea', label: 'Description' },
+            { id: 'personality_textarea', label: 'Personality' },
+            { id: 'scenario_pole', label: 'Scenario' },
+            { id: 'firstmessage_textarea', label: 'First message' },
+            { id: 'mes_example_textarea', label: 'Example dialogue' },
+        ]) },
+        { title: 'Prompts and notes', collapsed: true, rows: rows([
+            { id: 'creator_notes_textarea', label: 'Creator notes' },
+            { id: 'depth_prompt_prompt', label: 'Character note' },
+        ]) },
+        { title: 'Save', rows: rows([
+            { action: 'create_button', label: 'Save character' },
+        ]) },
+    ].filter(Boolean);
+}
+
+export const characterProfilePage = {
+    sections: characterProfileSections,
+    footer: 'Avatar cropping, alternate greetings, lorebook binding and card export.',
+    linkLabel: 'More character tools',
 };
 
 /** Native panels that have a Telegram-style page on phones. */
@@ -502,4 +560,6 @@ export const mobileSettingsPages = {
     'user-settings-block': userSettingsPage,
     rm_api_block: connectionPage,
     'left-nav-panel': generationPage,
+    'character-card': characterProfilePage,
+    'character-create': characterProfilePage,
 };

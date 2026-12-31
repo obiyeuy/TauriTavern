@@ -2,6 +2,7 @@ import { mobileChatIcon as icon } from './mobile-chat-icons.js';
 import { syncAttribute, syncBooleanProperty, syncText } from './mobile-chat-dom.js';
 import { isComposingKeyboardEvent } from './util/keyboard-event.js';
 import { isControlDisabled } from './legacy-controls.js';
+import { isInlineDrawerOpen, setInlineDrawerOpen } from './drawers.js';
 
 const TEXT_TYPES = new Set(['', 'text', 'number', 'password', 'url', 'search', 'email', 'tel']);
 const SEARCHABLE_OPTIONS = 10;
@@ -18,7 +19,7 @@ const isSensitive = element => element.type === 'password' || element.hasAttribu
  * `schema.sections` is a list, or a function of the document for pages whose
  * rows depend on native state (the API page follows the selected source).
  */
-export function renderSettingsPage({ document, schema, translate: t = text => text, openNative, save }) {
+export function renderSettingsPage({ document, schema, translate: t = text => text, openNative, openSubpage, save, resolveBackgroundThumbnail }) {
     const win = document.defaultView;
     const page = document.createElement('div');
     page.className = 'tt-sp';
@@ -31,7 +32,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     const groups = document.createElement('div');
     page.append(groups);
     let rows = [];
-    let signature = '';
+    let signature = [];
     let timers = [];
     let saving = false;
     let disposed = false;
@@ -86,7 +87,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     }
 
     function onSheetKeyDown(event) {
-        if (sheet.hidden || disposed || isComposingKeyboardEvent(event)) return;
+        if (sheet.hidden || !page.isConnected || page.closest('[hidden]') || disposed || isComposingKeyboardEvent(event)) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -149,7 +150,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         const submit = sheetActions.lastElementChild;
         const label = submit?.textContent;
         if (submit) submit.textContent = t('Saving…');
-        const controls = [...sheet.querySelectorAll('button, input, textarea')].map(control => ({
+        const controls = [...sheet.querySelectorAll('button, input, textarea, select')].map(control => ({
             control, disabled: control.disabled,
         }));
         for (const { control } of controls) control.disabled = true;
@@ -492,7 +493,268 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         } };
     }
 
+    function profileHeaderRow(row) {
+        const node = document.createElement('div');
+        node.className = 'tt-sp-profile-header';
+        node.innerHTML = '<div class="tt-sp-profile-avatar" aria-hidden="true"></div><div class="tt-sp-profile-meta"><strong></strong><small></small></div>';
+        const avatar = node.querySelector('.tt-sp-profile-avatar');
+        const nameEl = node.querySelector('strong');
+        const subEl = node.querySelector('small');
+        return {
+            node,
+            sync() {
+                const name = clean(row.name?.(document)) || t('Character');
+                const sub = clean(row.subtitle?.(document));
+                const img = row.image?.(document);
+                syncText(nameEl, name);
+                syncText(subEl, sub);
+                syncBooleanProperty(subEl, 'hidden', !sub);
+                avatar.style.backgroundImage = img ? `url(${JSON.stringify(img)})` : '';
+                syncText(avatar, img ? '' : [...name][0] || 'C');
+            },
+        };
+    }
+
+    function wallpaperGalleryRow() {
+        const node = document.createElement('div');
+        node.className = 'tt-sp-wallpaper-gallery';
+        node.innerHTML = `<div class="tt-sp-wp-preview"><div class="tt-sp-wp-bg"></div><div class="tt-sp-wp-bubbles"><div class="tt-sp-wp-bubble in"><span></span><small>21:40</small></div><div class="tt-sp-wp-bubble out"><span></span><small>21:41</small></div></div></div><div class="tt-sp-wp-grid"></div>`;
+        node.querySelector('.tt-sp-wp-bubble.in span').textContent = t('Preview how your chat wallpaper looks.');
+        node.querySelector('.tt-sp-wp-bubble.out span').textContent = t('Looks clean and readable.');
+        const previewBg = node.querySelector('.tt-sp-wp-bg');
+        const grid = node.querySelector('.tt-sp-wp-grid');
+        const error = document.createElement('p');
+        error.className = 'tt-sp-note';
+        error.setAttribute('role', 'status');
+        error.hidden = true;
+        node.append(error);
+        const sources = new WeakMap();
+        const observer = resolveBackgroundThumbnail ? new win.IntersectionObserver(entries => {
+            for (const { target, isIntersecting } of entries) {
+                if (!isIntersecting) continue;
+                observer.unobserve(target);
+                const source = sources.get(target);
+                Promise.resolve().then(() => resolveBackgroundThumbnail(source)).then(image => {
+                    if (!disposed && page.contains(node) && grid.contains(target) && source.isConnected) target.style.backgroundImage = image;
+                }).catch(failure => {
+                    if (disposed || !page.contains(node) || !grid.contains(target)) return;
+                    error.textContent = `${t('Could not load backgrounds.')} ${failure.message}`;
+                    error.hidden = false;
+                });
+            }
+        }, { rootMargin: '200px', threshold: 0.01 }) : null;
+        let renderedKey = '';
+        let renderedItems = [];
+        return {
+            node,
+            dispose() { observer?.disconnect(); },
+            sync() {
+                const bg1 = document.getElementById('bg1');
+                const liveBg = bg1?.style?.backgroundImage || '';
+                previewBg.style.backgroundImage = liveBg;
+                const items = [...document.querySelectorAll('#bg_menu_content .bg_example, #bg_custom_content .bg_example')];
+                const nextKey = items.map(el => `${el.getAttribute('custom')}:${el.getAttribute('bgfile') || el.title}`).join('|');
+                if (nextKey === renderedKey && items.length === renderedItems.length && items.every((item, index) => item === renderedItems[index])) {
+                    for (let index = 0; index < items.length; index++) {
+                        const item = items[index];
+                        const tile = grid.children[index];
+                        const thumb = item.querySelector('.thumbnail-clipper');
+                        if (thumb && !thumb.classList.contains('lazy-load-background')) tile.style.backgroundImage = thumb.style.backgroundImage;
+                        tile.setAttribute('aria-pressed', String(item.classList.contains('selected-background')));
+                    }
+                    return;
+                }
+                renderedKey = nextKey;
+                renderedItems = items;
+                observer?.disconnect();
+                error.hidden = true;
+                grid.replaceChildren();
+                for (const item of items) {
+                    const thumb = item.querySelector('.thumbnail-clipper');
+                    const bgImage = thumb?.style?.backgroundImage || item.style?.backgroundImage || '';
+                    const label = clean(item.querySelector('.BGSampleTitle')?.textContent || item.getAttribute('bgfile') || item.title);
+                    const tile = document.createElement('button');
+                    tile.type = 'button';
+                    tile.className = 'tt-sp-wp-tile';
+                    tile.setAttribute('aria-label', label || t('Background'));
+                    tile.setAttribute('aria-pressed', String(item.classList.contains('selected-background')));
+                    tile.style.backgroundImage = bgImage;
+                    if (label) {
+                        const caption = document.createElement('span');
+                        caption.textContent = label.replace(/\.[a-z0-9]+$/i, '');
+                        tile.append(caption);
+                    }
+                    tile.addEventListener('click', () => {
+                        item.click();
+                        settle([100, 500]);
+                    });
+                    grid.append(tile);
+                    if (!thumb || thumb.classList.contains('lazy-load-background')) {
+                        sources.set(tile, item);
+                        observer?.observe(tile);
+                    }
+                }
+            },
+        };
+    }
+
+    function openLoreEntrySheet(entry, origin) {
+        const drawer = entry.querySelector('.inline-drawer');
+        if (drawer && !isInlineDrawerOpen(drawer)) setInlineDrawerOpen(drawer, true);
+        sheetBody.replaceChildren();
+        const commentCtrl = entry.querySelector('textarea[name="comment"], input[name="comment"]');
+        const keyTextCtrl = entry.querySelector('textarea[name="key"]');
+        const keySelectCtrl = entry.querySelector('select[name="key"]');
+        const stateCtrl = entry.querySelector('select[name="entryStateSelector"]');
+        const posCtrl = entry.querySelector('select[name="position"]');
+        const contentCtrl = entry.querySelector('textarea[name="content"]');
+
+        const readKeys = () => {
+            if (keySelectCtrl && keySelectCtrl.options.length) {
+                const selected = [...keySelectCtrl.selectedOptions].map(o => o.value).filter(Boolean);
+                if (selected.length) return selected.join(', ');
+            }
+            return keyTextCtrl?.value || '';
+        };
+
+        const makeField = (labelText, tag, initialValue, rowsCount = 1) => {
+            const wrap = document.createElement('label');
+            wrap.className = 'tt-sp-form-item';
+            const span = document.createElement('span');
+            span.textContent = t(labelText);
+            const input = document.createElement(tag);
+            input.className = 'tt-sp-field';
+            if (tag === 'textarea') input.rows = rowsCount;
+            input.value = initialValue || '';
+            wrap.append(span, input);
+            sheetBody.append(wrap);
+            return input;
+        };
+
+        const makeSelect = (labelText, nativeSelect) => {
+            if (!nativeSelect) return null;
+            const wrap = document.createElement('label');
+            wrap.className = 'tt-sp-form-item';
+            const span = document.createElement('span');
+            span.textContent = t(labelText);
+            const sel = document.createElement('select');
+            sel.className = 'tt-sp-field';
+            for (const opt of nativeSelect.options) {
+                const clone = document.createElement('option');
+                clone.value = opt.value;
+                clone.textContent = clean(opt.title || opt.textContent);
+                clone.selected = opt.selected;
+                sel.append(clone);
+            }
+            wrap.append(span, sel);
+            sheetBody.append(wrap);
+            return sel;
+        };
+
+        const titleInput = commentCtrl ? makeField('Entry Title', 'input', commentCtrl.value) : null;
+        const keysInput = (keyTextCtrl || keySelectCtrl) ? makeField('Primary Keywords', 'input', readKeys()) : null;
+        const stateInput = makeSelect('Strategy', stateCtrl);
+        const posInput = makeSelect('Position', posCtrl);
+        const contentInput = contentCtrl ? makeField('Content', 'textarea', contentCtrl.value, 7) : null;
+
+        const submit = async () => {
+            if (saving) return;
+            if (titleInput && commentCtrl && commentCtrl.value !== titleInput.value) {
+                commentCtrl.value = titleInput.value;
+                fire(commentCtrl, ['input', 'change']);
+            }
+            if (keysInput) {
+                const nextKeys = keysInput.value.split(',').map(s => s.trim()).filter(Boolean);
+                if (keyTextCtrl && keyTextCtrl.value !== keysInput.value) {
+                    keyTextCtrl.value = keysInput.value;
+                    fire(keyTextCtrl, ['input', 'change']);
+                }
+                if (keySelectCtrl) {
+                    keySelectCtrl.replaceChildren(...nextKeys.map(k => {
+                        const opt = document.createElement('option');
+                        opt.value = k;
+                        opt.textContent = k;
+                        opt.selected = true;
+                        return opt;
+                    }));
+                    fire(keySelectCtrl, ['input', 'change']);
+                }
+            }
+            if (stateInput && stateCtrl && stateCtrl.value !== stateInput.value) {
+                stateCtrl.value = stateInput.value;
+                fire(stateCtrl, ['input', 'change']);
+            }
+            if (posInput && posCtrl && posCtrl.selectedIndex !== posInput.selectedIndex) {
+                posCtrl.selectedIndex = posInput.selectedIndex;
+                fire(posCtrl, ['input', 'change']);
+            }
+            if (contentInput && contentCtrl && contentCtrl.value !== contentInput.value) {
+                contentCtrl.value = contentInput.value;
+                fire(contentCtrl, ['input', 'change']);
+            }
+            if (save && !await saveEditing(contentCtrl || commentCtrl || entry)) return;
+            if (disposed) return;
+            closeSheet();
+            settle([200, 800]);
+        };
+
+        presentSheet(clean(commentCtrl?.value) || t('Edit Entry'), origin, [['Cancel', () => closeSheet()], ['Save', () => void submit()]]);
+        (titleInput || contentInput)?.focus();
+    }
+
+    function loreEntryRow(row) {
+        const entry = row.loreEntry;
+        const node = document.createElement('div');
+        node.className = 'tt-sp-row tt-sp-lore-row';
+        node.innerHTML = '<button type="button" class="tt-sp-lore-main"><span class="tt-sp-label"></span><small></small></button><button type="button" class="tt-sp-lore-toggle" role="switch"><span class="tt-sp-switch" aria-hidden="true"></span></button>';
+        const mainBtn = node.querySelector('.tt-sp-lore-main');
+        const label = mainBtn.querySelector('.tt-sp-label');
+        const sub = mainBtn.querySelector('small');
+        const toggleBtn = node.querySelector('.tt-sp-lore-toggle');
+        const kill = entry.querySelector('.killSwitch');
+
+        mainBtn.addEventListener('click', () => openLoreEntrySheet(entry, mainBtn));
+        toggleBtn.addEventListener('click', () => {
+            kill?.click();
+            settle([150, 600]);
+        });
+
+        return {
+            node,
+            sync() {
+                const comment = clean(entry.querySelector('textarea[name="comment"], input[name="comment"]')?.value);
+                const keySelect = entry.querySelector('select[name="key"]');
+                const keyText = clean(entry.querySelector('textarea[name="key"]')?.value);
+                const keys = keySelect?.selectedOptions?.length
+                    ? [...keySelect.selectedOptions].map(o => clean(o.textContent || o.value)).filter(Boolean).join(', ')
+                    : keyText;
+                const snippet = clean(entry.querySelector('textarea[name="content"]')?.value).slice(0, 60);
+                const title = comment || keys || t('Untitled Entry');
+                const subtitle = comment && keys ? keys : snippet;
+                syncText(label, title);
+                syncText(sub, subtitle);
+                syncBooleanProperty(sub, 'hidden', !subtitle);
+                const enabled = kill ? !kill.classList.contains('fa-toggle-off') : true;
+                syncAttribute(toggleBtn, 'aria-checked', String(enabled));
+                toggleBtn.setAttribute('aria-label', `${t('Enable')}: ${title}`);
+            },
+        };
+    }
+
+    function subpageRow(row) {
+        const node = rowButton('tt-sp-link');
+        node.insertAdjacentHTML('beforeend', icon('chevron'));
+        const label = t(row.label || '');
+        node.firstElementChild.textContent = label;
+        node.addEventListener('click', () => void openSubpage?.(row.subpage, label));
+        return { node, sync() {} };
+    }
+
     function rowFor(row) {
+        if (row.profileHeader) return profileHeaderRow(row);
+        if (row.wallpaperGallery) return wallpaperGalleryRow();
+        if (row.loreEntry) return loreEntryRow(row);
+        if (row.subpage) return subpageRow(row);
         if (row.pick) return pickRow(row);
         if (row.status) {
             const element = typeof row.status === 'string' ? document.querySelector(row.status) : row.status;
@@ -514,24 +776,36 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     }
 
     const currentSections = () => typeof schema.sections === 'function' ? schema.sections(document) : schema.sections;
-    const keyOf = sections => sections.map(section => `${section.title}:${section.rows
-        .map(row => row.element?.id || row.element?.className || row.pick?.dataset?.avatarId || row.key || row.action || row.status || row.id).join(',')}`).join('|');
+    const keyOf = sections => sections.flatMap(section => [
+        section.title, section.note, section.collapsed, section.flush,
+        ...section.rows.flatMap(row => [
+            row.element || row.pick || row.loreEntry
+                || (typeof row.status === 'object' ? row.status : typeof row.status === 'string' ? document.querySelector(row.status) : null)
+                || document.getElementById(typeof row.action === 'string' ? row.action : row.id)
+                || row.key || row.subpage || row.action || row.status || row.id,
+            row.label, row.wallpaperGallery, row.profileHeader,
+        ]),
+    ]);
 
     function build(sections) {
         const focused = rows.find(row => row.node.contains(document.activeElement));
         const controlId = focused?.controlId;
         const nestedTag = document.activeElement === focused?.node ? null : document.activeElement?.tagName;
         signature = keyOf(sections);
+        for (const row of rows) row.dispose?.();
         rows = [];
         groups.replaceChildren();
         for (const section of sections) {
             const built = section.rows.map(rowFor).filter(Boolean);
             if (!built.length) continue;
             const group = document.createElement(section.collapsed ? 'details' : 'section');
-            group.className = 'tt-sp-group';
-            const heading = document.createElement(section.collapsed ? 'summary' : 'h2');
-            heading.textContent = t(section.title);
-            group.append(heading, ...built.map(row => row.node));
+            group.className = section.flush ? 'tt-sp-group tt-sp-group-flush' : 'tt-sp-group';
+            if (section.title) {
+                const heading = document.createElement(section.collapsed ? 'summary' : 'h2');
+                heading.textContent = t(section.title);
+                group.append(heading);
+            }
+            group.append(...built.map(row => row.node));
             if (section.note) {
                 const note = document.createElement('p');
                 note.className = 'tt-sp-note';
@@ -551,10 +825,11 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
     function rebuildIfChanged() {
         if (typeof schema.sections !== 'function' || !sheet.hidden) return;
         const sections = currentSections();
-        if (keyOf(sections) !== signature) build(sections);
+        const next = keyOf(sections);
+        if (next.length !== signature.length || next.some((value, index) => value !== signature[index])) build(sections);
     }
 
-    if (openNative) {
+    if (openNative && !schema.hideNativeLink) {
         const group = document.createElement('section');
         group.className = 'tt-sp-group';
         const link = rowButton('tt-sp-link');
@@ -582,7 +857,9 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         refresh() { refresh(); rebuildIfChanged(); },
         closeSheet,
         dispose() {
+            if (disposed) return;
             disposed = true;
+            for (const row of rows) row.dispose?.();
             for (const timer of timers) win.clearTimeout(timer);
             document.removeEventListener('keydown', onSheetKeyDown, true);
             document.removeEventListener('change', onNativeControlChange);

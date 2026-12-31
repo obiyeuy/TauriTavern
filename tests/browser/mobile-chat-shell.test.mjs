@@ -488,6 +488,69 @@ test('explicit mobile saves include completed native preset and lorebook selecti
         assert.equal(await main.flushPendingSettingsSave(true), true);
         assert.deepEqual(stored().world_info_settings.world_info.globalSelect, ['Review lore']);
     });
+
+    await context.test('mobile lore entry editing initializes native fields and waits for their document save', async () => {
+        const world = getModule('scripts/world-info.js').namespace;
+        const book = { entries: { 0: {
+            ...structuredClone(world.newWorldInfoEntryTemplate), uid: 0,
+            comment: 'Mobile entry', key: ['forest'], content: 'Original lore',
+        } } };
+        world.worldInfoCache.set('Review lore', book);
+        const paginate = createPaginationWaiter(window);
+        await paginate(() => world.showWorldEditor('Review lore'));
+        await shell.openPanel('WorldInfo', 'World Info');
+        const nativeEntry = window.document.querySelector('#world_popup_entries_list .world_entry');
+        assert.equal(nativeEntry.querySelector('textarea[name="content"]'), null, 'The real native editor starts lazy');
+        window.document.querySelector('#tt-settings-page .tt-sp-lore-main').click();
+        const sheet = window.document.querySelector('#tt-settings-page .tt-sp-sheet');
+        const waitForSheet = predicate => new Promise(resolve => {
+            const observer = new window.MutationObserver(() => {
+                if (predicate()) { observer.disconnect(); resolve(); }
+            });
+            observer.observe(sheet, { attributes: true, childList: true, subtree: true });
+        });
+        const content = sheet.querySelector('textarea');
+        assert.ok(content, 'The mobile editor must initialize and expose the native lore content');
+        assert.equal(content.value, 'Original lore');
+        content.value = 'Saved mobile lore';
+
+        const fetch = window.fetch;
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        let rejectSave = true;
+        let saved;
+        window.fetch = async (url, init) => {
+            if (url === '/api/worldinfo/edit') {
+                entered.resolve();
+                await release.promise;
+                if (rejectSave) return new window.Response('Lorebook is read-only', { status: 500 });
+                saved = JSON.parse(init.body).data;
+                return new window.Response('{}');
+            }
+            return fetch(url, init);
+        };
+        try {
+            const failed = waitForSheet(() => !sheet.querySelector('[role="alert"]').hidden);
+            sheet.querySelector('.tt-sp-actions button:last-child').click();
+            await entered.promise;
+            assert.equal(sheet.hidden, false, 'Acknowledgement must wait for the actual lorebook write');
+            release.resolve();
+            await failed;
+            assert.equal(sheet.hidden, false, 'A failed lorebook write keeps the editor available for retry');
+            assert.match(sheet.querySelector('[role="alert"]').textContent, /Lorebook is read-only/);
+            rejectSave = false;
+            const acknowledged = waitForSheet(() => sheet.hidden);
+            sheet.querySelector('.tt-sp-actions button:last-child').click();
+            await acknowledged;
+            assert.equal(sheet.hidden, true);
+            assert.equal(saved.entries[0].content, 'Saved mobile lore');
+        } finally {
+            rejectSave = false;
+            release.resolve();
+            await world.flushWorldInfoSaves();
+            window.fetch = fetch;
+        }
+    });
 });
 
 test('preset callbacks can save consistent settings and selected preset extension fields', async context => {
