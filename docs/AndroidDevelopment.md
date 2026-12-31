@@ -1,6 +1,6 @@
 # TauriTavern Android 端开发说明
 
-本文档记录当前移 Android 端开发中已经踩过的关键问题、根因分析、已落地方案，以及对应的架构改动。目标是避免重复踩坑，并为后续替换官方修复留出清晰迁移路径。
+本文档记录 Android 端开发中已经踩过的关键问题、根因分析、已落地方案，以及对应的架构改动。目标是避免重复踩坑，并为后续替换官方修复留出清晰迁移路径。
 
 当前支持 Android 8.0（API 26）及以上，并要求系统 WebView/Chrome 已更新到能执行 ES2020 的版本。
 
@@ -12,6 +12,8 @@ Gradle 工程跟随 Tauri CLI 的 Android 模板，当前对齐 2.12.3：Gradle 
 - 开启 configuration cache：`BuildTask` 经 `ExecOperations` 调用 CLI，执行阶段不访问 `Project`。
 - `android.builtInKotlin=false`、`android.newDsl=false` 与模板一致，因为 Tauri 与官方插件仍应用 `org.jetbrains.kotlin.android`。
 - release 沿用 `proguard-android-optimize.txt`，`@JavascriptInterface` 方法由其中的默认规则保留；`proguard-rules.pro` 只补依赖缺失的规则，原因写在规则旁。
+
+个人版使用 `pnpm run android:build:personal` 构建；该入口设置个人版包名，并沿用 Tauri CLI、既有前端构建和 Android 签名配置。完整仓库验证仍使用 `pnpm run check`。在 macOS 上，全量契约测试包含需要 `actool` 的 macOS 图标编译；Android 构建不依赖该工具。缺少它时，应记录全量检查的实际失败以及未执行的后续阶段，不能把 Android 构建成功写成全量检查通过。
 
 ## 1. 原生内容视口与窗口背景
 
@@ -38,7 +40,7 @@ https://v2.tauri.app/develop/resources/#android
 
 `src-tauri/crates/tauritavern/build.rs` 现在会：
 
-- 扫描 `../default/content`，生成 `default_content_manifest.json`（默认内容清单）；
+- 扫描仓库根目录的 `default/content` 与 `default/skills`，生成 `default_files_manifest.json`，分别记录 `content` 与 `skills` 的相对文件路径；
 - 需要内嵌资源时，把前端模板与内置扩展的 HTML 模板写入 `embedded_resources.rs`（虚拟路径 -> `include_bytes!` 映射）。
 
 #### B. 运行时统一资源访问入口
@@ -70,32 +72,39 @@ https://v2.tauri.app/develop/resources/#android
 
 ---
 
-## 3. iOS / Android 应用数据目录解析异常
+## 3. Android 应用根目录与运行时路径
 
 ### 3.1 问题背景
 
 在移动端，Tauri 提供的目录 API 在不同平台/版本可能与预期目录不一致。  
 已确认 Android 存在已知问题：`appDataDir/localDataDir` 可能返回内部路径（如 `/data/user/0/...`）而非外部 app 目录（如 `/storage/emulated/0/Android/data/...`）。
 
-### 3.2 当前方案：单点路径解析抽象
+### 3.2 当前方案：启动时解析并发布一次
 
-新增单点路径解析模块：  
-`src-tauri/crates/tauritavern/src/infrastructure/paths.rs`
+`src-tauri/crates/tauritavern/src/infrastructure/paths.rs` 定义 `RuntimePaths` 和路径解析规则。`resolve_app_data_dir(app_handle)` 只决定 `app_root`；Android 使用 standard 模式，由 `RuntimePaths::new()` 派生：
 
-统一入口：
+```text
+{app_root}/data          → data_root
+{app_root}/logs          → log_root
+{app_root}/.data-archive/imports
+{app_root}/.data-archive/exports
+```
 
-- `resolve_app_data_dir(app_handle)`
+`app_root` 与用户数据根 `data_root` 是不同层级。数据布局见 [BackendStructure §11](BackendStructure.md#11-数据目录与文件布局)，包括用户数据之外的 `app_root/security`。
 
-当前行为：
+`src-tauri/crates/tauritavern/src/app/host/runtime_paths.rs::install()` 在 setup 的第一步调用 `resolve_runtime_paths()`，创建启动目录并发布同一份 `RuntimePaths` managed state。后续资源服务、日志与 AppState 初始化消费这份快照；仓储通过 composition 接收其派生目录，不再次调用平台路径解析器。
 
-- Android：优先使用 `app_data_dir`，仅当其落在内部目录（如 `/data/user/0/...`）时，自动回退到从 `document_dir` 推导外部 app data 目录；
-- 其他平台（含 iOS）：回退到标准 `app_data_dir`。
+Android 的 `app_root` 解析遵循当前 `resolve_android_app_data_dir()`：
+
+- Tauri 报告外部 app 目录时直接使用；其他已报告的非内部路径也保持原返回。
+- 报告内部目录或未报告目录时，尝试从 `document_dir` 推导外部 app 目录，只有推导结果符合外部目录规则才使用。
+- 无法推导外部目录但存在原报告路径时，记录 warning 并使用该路径；两个来源均无法给出目录时返回错误。
 
 ### 3.3 架构收益
 
-- 所有仓储与应用数据根路径都通过同一函数解析；
+- 所有后续读写共享启动时确定的 `RuntimePaths`，设置、聊天、资源与日志不会各自重新选择根目录；
 - 平台差异被收敛到一个模块，不向业务层扩散；
-- 未来若 iOS 出现类似目录异常，可在同一模块增加 `cfg(target_os = "ios")` 分支，不需要修改各仓储。
+- Android 不提供桌面的数据根选择或运行期切换；新入口消费现有快照与注入的目录，保持既有存储布局。
 
 ---
 
@@ -109,13 +118,15 @@ https://v2.tauri.app/develop/resources/#android
 
 ### 4.2 应用初始化与数据根目录
 
-- `src-tauri/crates/tauritavern/src/app.rs` 的 `resolve_data_root` / `resolve_log_root` 已改为依赖 `resolve_app_data_dir`
+- `src-tauri/crates/tauritavern/src/app/host/setup.rs` 明确安排路径、轻量宿主服务、日志、启动设置、资源与窗口的初始化顺序；
+- `app/host/runtime_paths.rs` 拥有路径解析和 managed state 发布，`app/state.rs` 与 `app/composition` 使用其 `data_root` 创建数据目录并装配仓储；
+- 诊断保存位置时，以启动日志中的 `Runtime mode`、`data_root` 与 `log_root` 为准，不从前端设置或独立平台调用猜测路径。
 
 ### 4.3 资源协议访问权限
 
-- `src-tauri/crates/tauritavern/src/lib.rs` 在 setup 阶段对 `data_root` 执行：
-  - `asset_protocol_scope().allow_directory(&data_root, true)`
-- 目的：允许 WebView 通过 asset 协议访问用户数据文件，避免前端资源加载 403。
+- `src-tauri/crates/tauritavern/src/app/host/resources.rs::install_runtime_resources()` 消费同一份 `RuntimePaths`，将 `data_root` 授予 asset protocol 与 plugin-fs runtime scope；
+- Host Resource Service 和 User Media Service 也从该 `data_root` 装配，保持浏览器资源路径与实际文件位置一致；
+- asset scope 扩展失败记录 warning；plugin-fs scope 扩展失败传播 `DomainError`，停止该资源初始化。资源 URL 和响应契约见 [FrontendHostContract](FrontendHostContract.md)。
 
 ### 4.4 前端接入点
 
@@ -126,11 +137,11 @@ https://v2.tauri.app/develop/resources/#android
 
 ## 5. 后续迁移与清理建议
 
-1. **Tauri 官方修复目录 API 后**  
-   `infrastructure/paths.rs` 会自动优先使用修复后的 `app_data_dir`，无需在仓储层做分散修补。
+1. **升级 Tauri 的目录 API 时**
+   核对 Android 实际报告路径、`document_dir` 推导结果和启动日志中的 `RuntimePaths`，确认已有设置、聊天和媒体仍从原数据布局读取。平台路径规则只在 `infrastructure/paths.rs` 修改，不在仓储或前端另加解析路径；涉及已有数据位置变化时先明确迁移影响。
 
 2. **新增移动端特性时**
-   优先复用现有单点抽象（`assets.rs` / `paths.rs` / `MainActivity.kt`），避免再次把平台差异扩散到业务代码。
+   资源读取复用 `assets.rs`，数据和日志位置消费已发布的 `RuntimePaths`，窗口布局沿 [MobileStyleAdaptation](CurrentState/MobileStyleAdaptation.md) 的原生入口。保持 [BackendStructure](BackendStructure.md) 中的 crate 边界，避免在新服务中重新解析平台路径。
 
 ---
 
