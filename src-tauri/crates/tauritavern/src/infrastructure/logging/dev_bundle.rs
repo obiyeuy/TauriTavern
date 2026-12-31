@@ -101,7 +101,12 @@ pub fn export_dev_log_bundle(
         }
 
         let zip_path = format!("{}/settings/{}", BUNDLE_ROOT_DIR, file_name);
-        add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
+        if file_name == "tauritavern-settings.json" {
+            let sanitized = read_sanitized_tauritavern_settings(&source_path)?;
+            add_text_file(&mut writer, &zip_path, &sanitized)?;
+        } else {
+            add_file_from_disk(&mut writer, &source_path, &zip_path, &mut copy_buffer)?;
+        }
     }
 
     for source_path in list_log_root_files(&runtime_paths.log_root, |name| {
@@ -156,6 +161,60 @@ pub fn export_dev_log_bundle(
     })?;
 
     Ok(output_path)
+}
+
+fn read_sanitized_tauritavern_settings(source_path: &Path) -> Result<String, DomainError> {
+    let raw = fs::read_to_string(source_path).map_err(|error| {
+        DomainError::InternalError(format!(
+            "Failed to read settings file {}: {}",
+            source_path.display(),
+            error
+        ))
+    })?;
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok("[invalid tauritavern-settings.json omitted from dev bundle]\n".to_string());
+    };
+    if let Some(root) = value.as_object_mut() {
+        for key in ["request_proxy", "requestProxy"] {
+            if let Some(proxy) = root.get_mut(key).and_then(serde_json::Value::as_object_mut)
+                && let Some(url_value) = proxy.get_mut("url")
+                && let Some(raw_url) = url_value.as_str()
+            {
+                *url_value = serde_json::Value::String(redact_proxy_url_credentials(raw_url));
+            }
+        }
+    }
+    serde_json::to_string_pretty(&value).map_err(|error| {
+        DomainError::InternalError(format!(
+            "Failed to serialize sanitized settings {}: {}",
+            source_path.display(),
+            error
+        ))
+    })
+}
+
+fn redact_proxy_url_credentials(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .ok()
+        .filter(reqwest::Url::has_host)
+        .or_else(|| reqwest::Url::parse(&format!("http://{trimmed}")).ok());
+    match parsed {
+        Some(mut url) => {
+            let had_credentials = !url.username().is_empty() || url.password().is_some();
+            if !had_credentials {
+                return trimmed.to_string();
+            }
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            url.to_string().trim_end_matches('/').to_string()
+        }
+        None if trimmed.contains('@') => "[redacted proxy url]".to_string(),
+        None => trimmed.to_string(),
+    }
 }
 
 fn add_text_file(
@@ -276,4 +335,94 @@ fn list_log_root_files(
         left_name.cmp(&right_name)
     });
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(label: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "tauritavern-dev-bundle-{label}-{}",
+                uuid::Uuid::new_v4().simple()
+            ));
+            std::fs::create_dir_all(&path).expect("create temp root");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn export_dev_log_bundle_redacts_request_proxy_credentials() {
+        let temp = TempDirGuard::new("proxy-redact");
+        let data_root = temp.0.join("data");
+        let log_root = temp.0.join("logs");
+        let settings_dir = data_root.join("default-user");
+        std::fs::create_dir_all(&settings_dir).expect("create settings dir");
+        std::fs::create_dir_all(&log_root).expect("create log dir");
+
+        let original_settings = serde_json::json!({
+            "request_proxy": {
+                "enabled": true,
+                "url": "http://proxyuser:supersecretpass@proxy.internal:7890",
+                "bypass": ["localhost"]
+            }
+        })
+        .to_string();
+        let settings_path = settings_dir.join("tauritavern-settings.json");
+        std::fs::write(&settings_path, &original_settings).expect("write settings");
+
+        let output_path = temp.0.join("bundle.zip");
+        let runtime_paths = RuntimePaths {
+            mode: crate::infrastructure::paths::RuntimeMode::Standard,
+            app_root: temp.0.clone(),
+            data_root,
+            log_root,
+            archive_imports_root: temp.0.join("imports"),
+            archive_exports_root: temp.0.join("exports"),
+        };
+        export_dev_log_bundle(
+            output_path.clone(),
+            &runtime_paths,
+            DevLogBundleInput {
+                meta_json: "{}".to_string(),
+                readme_text: "readme".to_string(),
+                frontend_logs_jsonl: String::new(),
+                backend_logs_tail_text: String::new(),
+            },
+        )
+        .expect("export bundle");
+
+        let mut archive =
+            zip::ZipArchive::new(File::open(&output_path).expect("open bundle")).expect("zip");
+        let mut entry = archive
+            .by_name("tauritavern-dev-bundle/settings/tauritavern-settings.json")
+            .expect("settings entry in bundle");
+        let mut exported = String::new();
+        entry.read_to_string(&mut exported).expect("read settings");
+
+        assert!(
+            !exported.contains("supersecretpass"),
+            "exported settings must not contain proxy password: {exported}"
+        );
+        assert!(
+            !exported.contains("proxyuser"),
+            "exported settings must not contain proxy username: {exported}"
+        );
+        assert!(exported.contains("proxy.internal:7890"), "{exported}");
+        // Original file on disk must remain untouched.
+        assert_eq!(
+            std::fs::read_to_string(&settings_path).expect("read original"),
+            original_settings
+        );
+    }
 }

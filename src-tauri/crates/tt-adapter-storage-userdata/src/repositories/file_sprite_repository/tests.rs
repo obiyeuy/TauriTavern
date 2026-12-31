@@ -166,3 +166,31 @@ async fn sprite_pack_rejects_unsafe_images_before_writing() {
     assert!(repository.upload_pack(&set, &archive).await.is_err());
     assert!(!characters.join("Alice").exists());
 }
+
+#[tokio::test]
+async fn sprite_pack_rejects_zero_compressed_size_for_non_empty_entry() {
+    let temp = TempDirGuard::new("zero-compressed-size");
+    let characters = temp.path().join("characters");
+    let repository = FileSpriteRepository::new(characters.clone());
+    let set = SpriteSet::parse("Alice").expect("sprite set");
+
+    let archive = temp.path().join("zero-comp.zip");
+    let payload = vec![0u8; 4096];
+    write_zip(&archive, &[("joy.png", &payload)]);
+    let mut zip_bytes = std::fs::read(&archive).unwrap();
+    // Zero compressed_size in both local header (offset 18) and central directory (+20).
+    zip_bytes[18..22].copy_from_slice(&0u32.to_le_bytes());
+    let cd_pos = zip_bytes
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central directory header");
+    zip_bytes[cd_pos + 20..cd_pos + 24].copy_from_slice(&0u32.to_le_bytes());
+    std::fs::write(&archive, &zip_bytes).unwrap();
+
+    let err = repository
+        .upload_pack(&set, &archive)
+        .await
+        .expect_err("zero compressed_size with non-empty payload must be rejected");
+    assert!(matches!(err, DomainError::InvalidData(_)), "{err:?}");
+    assert!(!characters.join("Alice").exists());
+}

@@ -12,8 +12,8 @@ use zip::ZipArchive;
 
 use crate::data_archive::shared::{
     ByteProgress, COPY_BUFFER_BYTES, FILE_IO_BUFFER_BYTES, MAX_ARCHIVE_ENTRIES,
-    copy_stream_with_cancel, ensure_not_cancelled, internal_error, is_macos_resource_fork_path,
-    validate_archive_compression_ratio, validate_archive_entry_limits,
+    MAX_ENTRY_UNCOMPRESSED_BYTES, copy_stream_with_cancel, ensure_not_cancelled, internal_error,
+    is_macos_resource_fork_path, validate_archive_compression_ratio, validate_archive_entry_limits,
 };
 use crate::zipkit;
 use tt_domain::errors::DomainError;
@@ -288,10 +288,22 @@ fn scan_zip_archive<R: Read + Seek>(
         let entry = archive
             .by_index(index)
             .map_err(|error| invalid_archive_error("Failed to read zip archive entry", error))?;
+        if zipkit::zip_entry_is_symlink(&entry) {
+            return Err(DomainError::InvalidData(format!(
+                "Unsupported archive entry type (symlink): {}",
+                entry.name()
+            )));
+        }
         let (sanitized_path, entry_name) =
             zipkit::enclosed_zip_entry_path_with_encoding(&entry, name_encoding)?;
         if sanitized_path.as_os_str().is_empty() {
             continue;
+        }
+        if entry.size() > 0 && entry.compressed_size() == 0 {
+            return Err(DomainError::InvalidData(format!(
+                "Archive entry has an invalid compressed size: {}",
+                entry_name
+            )));
         }
 
         validate_archive_entry_limits(
@@ -441,10 +453,12 @@ fn stage_zip_file(
     stopped: &AtomicBool,
     progress_sender: &mpsc::Sender<u64>,
 ) -> Result<(), DomainError> {
-    let mut entry = archive
+    let entry = archive
         .by_index(file.index)
         .map_err(|error| invalid_archive_error("Failed to read zip archive entry", error))?;
     let expected_size = entry.size();
+    let max_bytes = expected_size.min(MAX_ENTRY_UNCOMPRESSED_BYTES);
+    let mut limited_entry = entry.take(max_bytes.saturating_add(1));
 
     let mut output = File::create(&file.payload_path)
         .map_err(|error| internal_error("Failed to create raw archive output file", error))?;
@@ -455,7 +469,7 @@ fn stage_zip_file(
         let _ = progress_sender.send(bytes);
     };
     copy_stream_with_cancel(
-        &mut entry,
+        &mut limited_entry,
         &mut output,
         copy_buffer,
         &is_stopped,
@@ -816,6 +830,40 @@ mod tests {
         .expect_err("empty entry should wake cancellation polling");
 
         assert!(matches!(error, DomainError::Cancelled(_)));
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[test]
+    fn scan_zip_archive_rejects_symlink_entries() {
+        let root = std::env::temp_dir().join(format!(
+            "tauritavern-zip-symlink-{}",
+            rand::random::<u64>()
+        ));
+        fs::create_dir_all(&root).expect("create test root");
+        let archive_path = root.join("symlink.zip");
+        let mut writer = ZipWriter::new(File::create(&archive_path).expect("create zip"));
+        writer
+            .add_symlink("default-user/escape", "/etc/passwd", SimpleFileOptions::default())
+            .expect("add symlink entry");
+        writer.finish().expect("finish zip");
+
+        let mut archive =
+            ZipArchive::new(File::open(&archive_path).expect("open zip")).expect("read zip");
+        let mut visited = Vec::new();
+        let err = scan_zip_archive(
+            &mut archive,
+            zipkit::ZipEntryNameEncoding::Utf8OrCp437,
+            &|| false,
+            &mut |path| {
+                visited.push(path.to_path_buf());
+                Ok(())
+            },
+        )
+        .err()
+        .expect("zip symlink entry must be rejected");
+
+        assert!(matches!(err, DomainError::InvalidData(_)), "{err:?}");
+        assert!(visited.is_empty());
         fs::remove_dir_all(root).expect("remove test root");
     }
 }

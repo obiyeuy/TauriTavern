@@ -890,3 +890,90 @@ test('壁纸网格延续原生缩略图，并按可见范围准备隐藏原生�
     page.dispose();
     assert.equal(observed.size, 0);
 });
+
+test('语言标签翻译含引号和标签字符时不注入 HTML，中断的角色加载不误标已缓存', async context => {
+    const window = new Window({ width: 375, height: 812 });
+    context.after(async () => {
+        await window.happyDOM.close();
+    });
+    const document = window.document;
+    document.body.innerHTML = '<div id="top-settings-holder"></div><main id="sheld"><div id="chat"></div></main>';
+    const firstEntered = Promise.withResolvers();
+    const releaseFirst = Promise.withResolvers();
+    const cachedFlags = [];
+    let callCount = 0;
+
+    const shell = installMobileChatShell({
+        document,
+        getChat: () => ({ title: '角色甲', status: '就绪' }),
+        busy: () => '',
+        closePanels: () => {},
+        showCharacters: async (signal, { cached }) => {
+            cachedFlags.push(cached);
+            callCount++;
+            if (callCount === 1) {
+                firstEntered.resolve();
+                await releaseFirst.promise;
+                if (signal.aborted) return;
+            }
+        },
+        showHistory: async () => {},
+        showPanel: async () => {},
+        notify: () => {},
+        subscribeChatChanged: () => () => {},
+        translate: key => key === 'Interface language' ? 'Lang"><img id="injected" src=x>' : key,
+    });
+    context.after(() => shell.dispose());
+
+    const proxy = document.querySelector('#tt-language-proxy');
+    assert.equal(proxy.getAttribute('aria-label'), 'Lang"><img id="injected" src=x>');
+    assert.equal(document.getElementById('injected'), null, 'Translated label must not inject DOM nodes');
+
+    await firstEntered.promise;
+    // Navigate away to abort the first roles load before it completes.
+    await shell.navigate('more');
+    releaseFirst.resolve();
+    await shell.ready;
+    await shell.navigate('roles');
+    assert.deepEqual(cachedFlags, [false, false], 'Aborted roles load must not mark roles as cached');
+});
+
+test('设置页控件 ID 含特殊字符时不抛出选择器异常，销毁后不再触发延迟刷新', context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    const trickyId = 'ext"id[0]';
+    const label = document.createElement('label');
+    label.setAttribute('for', trickyId);
+    label.textContent = 'Tricky Setting';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = trickyId;
+    document.body.append(label, input);
+
+    let scheduled = [];
+    window.setTimeout = (fn) => {
+        scheduled.push(fn);
+        return scheduled.length;
+    };
+    window.clearTimeout = () => {};
+
+    let sectionCalls = 0;
+    const page = renderSettingsPage({
+        document,
+        schema: {
+            sections: () => {
+                sectionCalls++;
+                return [{ title: 'Test', rows: [{ id: trickyId }] }];
+            },
+        },
+    });
+    assert.match(page.element.textContent, /Tricky Setting/);
+
+    page.element.querySelector('[role="switch"]').click();
+    assert.ok(scheduled.length > 0);
+    const callsBeforeDispose = sectionCalls;
+    page.dispose();
+    for (const callback of scheduled) callback();
+    assert.equal(sectionCalls, callsBeforeDispose, 'Disposed page timers must not rebuild or refresh');
+});

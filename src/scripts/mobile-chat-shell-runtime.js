@@ -86,9 +86,11 @@ async function showCharacters(signal, { cached = false } = {}) {
     if (cached && !rolesDirty && !countChanged && hasRenderedCharacters()) {
         return;
     }
-    rolesDirty = false;
-    lastCharacterCount = characters.length;
+    const targetCount = characters.length;
     await select_rm_characters({ signal, preservePage: true });
+    if (signal?.aborted) return;
+    rolesDirty = false;
+    lastCharacterCount = targetCount;
 }
 
 async function showHistory(signal) {
@@ -195,10 +197,14 @@ export function installMobileChatShellRuntime() {
         translate,
     });
     const shell = installedShell;
-    // Show the page once the conversation list is in place, or as soon as it fails.
-    void shell.ready.finally(endMobileBoot);
     // A slow first list load must not keep a working app hidden.
-    setTimeout(endMobileBoot, 8000);
+    const bootFallbackTimer = setTimeout(endMobileBoot, 8000);
+    const finishBoot = () => {
+        clearTimeout(bootFallbackTimer);
+        endMobileBoot();
+    };
+    // Show the page once the conversation list is in place, or as soon as it fails.
+    void shell.ready.finally(finishBoot);
     const openMobileMore = event => {
         event.preventDefault();
         void shell.navigate('more');
@@ -241,6 +247,7 @@ export function installMobileChatShellRuntime() {
     document.addEventListener('tt-chat-history-state-change', historyChanged);
     const disposeShell = installedShell.dispose;
     installedShell.dispose = () => {
+        clearTimeout(bootFallbackTimer);
         removeBackHandler();
         for (const unsubscribe of subscriptions) unsubscribe();
         document.removeEventListener('tt-chat-history-state-change', historyChanged);

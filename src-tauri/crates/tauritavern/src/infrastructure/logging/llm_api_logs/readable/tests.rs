@@ -14,6 +14,17 @@ fn format_endpoint_strips_userinfo_but_keeps_path() {
 }
 
 #[test]
+fn format_endpoint_strips_query_and_fragment_credentials() {
+    assert_eq!(
+        format_endpoint(
+            "https://user:pass@example.com/v1",
+            "/models:generateContent?key=AIzaSuperSecret#frag"
+        ),
+        "https://example.com/v1/models:generateContent"
+    );
+}
+
+#[test]
 fn format_request_readable_shows_tools_tool_calls_and_results() {
     let payload = json!({
         "model": "gpt-5",

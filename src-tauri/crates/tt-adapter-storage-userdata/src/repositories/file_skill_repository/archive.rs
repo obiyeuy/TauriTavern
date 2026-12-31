@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
 use zip::ZipWriter;
@@ -32,8 +32,9 @@ pub(super) fn extract_archive(archive_path: &Path, destination: &Path) -> Result
     }
 
     let mut total_bytes = 0u64;
+    let mut extracted_total_bytes = 0u64;
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|error| {
+        let entry = archive.by_index(index).map_err(|error| {
             DomainError::InvalidData(format!("Failed to read Skill archive entry: {error}"))
         })?;
         if zipkit::zip_entry_is_symlink(&entry) {
@@ -42,15 +43,22 @@ pub(super) fn extract_archive(archive_path: &Path, destination: &Path) -> Result
                 entry.name()
             )));
         }
-        if entry.size() > MAX_SINGLE_FILE_BYTES {
+        let expected_size = entry.size();
+        if expected_size > MAX_SINGLE_FILE_BYTES {
             return Err(DomainError::InvalidData(format!(
                 "Skill archive entry '{}' exceeds {} bytes",
                 entry.name(),
                 MAX_SINGLE_FILE_BYTES
             )));
         }
+        if expected_size > 0 && entry.compressed_size() == 0 {
+            return Err(DomainError::InvalidData(format!(
+                "Skill archive entry '{}' has an invalid compressed size",
+                entry.name()
+            )));
+        }
         if entry.compressed_size() > 0
-            && entry.size() / entry.compressed_size() > MAX_ZIP_COMPRESSION_RATIO
+            && expected_size / entry.compressed_size() > MAX_ZIP_COMPRESSION_RATIO
         {
             return Err(DomainError::InvalidData(format!(
                 "Skill archive entry '{}' has an excessive compression ratio",
@@ -58,7 +66,7 @@ pub(super) fn extract_archive(archive_path: &Path, destination: &Path) -> Result
             )));
         }
         total_bytes = total_bytes
-            .checked_add(entry.size())
+            .checked_add(expected_size)
             .ok_or_else(|| DomainError::InvalidData("Skill archive is too large".to_string()))?;
         if total_bytes > MAX_TOTAL_BYTES {
             return Err(DomainError::InvalidData(format!(
@@ -68,6 +76,7 @@ pub(super) fn extract_archive(archive_path: &Path, destination: &Path) -> Result
         }
 
         let (entry_path, display_name) = zipkit::enclosed_zip_entry_path_with_name(&entry)?;
+        let display_name = display_name.to_string();
         let raw_path = entry_path.to_string_lossy().to_string();
         if is_ignored_archive_path(&raw_path) {
             continue;
@@ -100,13 +109,22 @@ pub(super) fn extract_archive(archive_path: &Path, destination: &Path) -> Result
                 error
             ))
         })?;
-        std::io::copy(&mut entry, &mut output).map_err(|error| {
-            DomainError::InternalError(format!(
+        let remaining_budget = MAX_TOTAL_BYTES.saturating_sub(extracted_total_bytes);
+        let entry_limit = expected_size.min(MAX_SINGLE_FILE_BYTES).min(remaining_budget);
+        let mut limited = entry.take(entry_limit.saturating_add(1));
+        let written = std::io::copy(&mut limited, &mut output).map_err(|error| {
+            DomainError::InvalidData(format!(
                 "Failed to extract Skill archive file '{}': {}",
-                target.display(),
-                error
+                display_name, error
             ))
         })?;
+        if written > entry_limit || written != expected_size {
+            return Err(DomainError::InvalidData(format!(
+                "Skill archive entry '{}' size mismatch: extracted {} bytes, declared {}",
+                display_name, written, expected_size
+            )));
+        }
+        extracted_total_bytes = extracted_total_bytes.saturating_add(written);
     }
     Ok(())
 }

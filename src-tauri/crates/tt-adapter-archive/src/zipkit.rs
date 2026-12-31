@@ -49,6 +49,12 @@ pub(crate) fn enclosed_zip_entry_path_with_encoding<'a, 'b, R: Read + ?Sized>(
     Ok((path, name))
 }
 
+pub(crate) fn zip_entry_is_symlink<R: Read + ?Sized>(entry: &ZipFile<'_, R>) -> bool {
+    entry
+        .unix_mode()
+        .is_some_and(|mode| mode & 0o170000 == 0o120000)
+}
+
 pub(crate) fn has_cp437_box_or_block(name: &str) -> bool {
     name.chars()
         .any(|character| matches!(character, '\u{2500}'..='\u{259f}'))

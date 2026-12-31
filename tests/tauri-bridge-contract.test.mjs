@@ -13,6 +13,7 @@ let lastInvokedCommand = null;
 let lastInvokedArgs = null;
 
 global.window = {
+    location: { href: 'http://tauri.localhost/' },
     __TAURI__: {
         core: {
             invoke: async (command, args) => {
@@ -29,6 +30,7 @@ const tauriBridgePath = path.join(REPO_ROOT, 'src/tauri-bridge.js');
 const {
     updateTauriTavernSettings,
     openDialog,
+    openExternalUrl,
     setDataRoot,
 } = await import(pathToFileURL(tauriBridgePath).href);
 
@@ -111,5 +113,40 @@ test('setDataRoot contract validation', async (t) => {
             setDataRoot(null),
             /Invalid data root path/
         );
+    });
+});
+
+test('openExternalUrl protocol allowlist', async (t) => {
+    await t.test('allows safe external protocols', async () => {
+        for (const href of [
+            'https://example.com/docs',
+            'http://example.com/',
+            'mailto:test@example.com',
+            'tel:+1234567890',
+        ]) {
+            lastInvokedCommand = null;
+            lastInvokedArgs = null;
+            await openExternalUrl(href);
+            assert.equal(lastInvokedCommand, 'plugin:opener|open_url');
+            assert.equal(lastInvokedArgs.url, href);
+        }
+    });
+
+    await t.test('rejects dangerous or non-allowlisted protocols without invoking opener', async () => {
+        for (const href of [
+            'file:///etc/passwd',
+            'javascript:alert(1)',
+            'data:text/html,<script>alert(1)</script>',
+            'smb://attacker.invalid/share',
+            'ftp://example.com/file',
+        ]) {
+            lastInvokedCommand = null;
+            lastInvokedArgs = null;
+            await assert.rejects(
+                openExternalUrl(href),
+                /Unsupported external URL protocol/
+            );
+            assert.equal(lastInvokedCommand, null, `must not invoke opener for ${href}`);
+        }
     });
 });

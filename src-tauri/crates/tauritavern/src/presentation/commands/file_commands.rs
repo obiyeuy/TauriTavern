@@ -126,6 +126,20 @@ fn normalize_relative_path(raw: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
+const RESERVED_WINDOWS_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+fn is_reserved_windows_name(input: &str) -> bool {
+    let stem = input
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    RESERVED_WINDOWS_NAMES.contains(&stem.as_str())
+}
+
 fn validate_upload_name(raw: &str) -> Result<String, CommandError> {
     let name = String::from(raw).trim().to_string();
     if name.is_empty() {
@@ -137,6 +151,12 @@ fn validate_upload_name(raw: &str) -> Result<String, CommandError> {
     if name.starts_with('.') {
         return Err(CommandError::BadRequest(
             "Filename cannot start with '.'".to_string(),
+        ));
+    }
+
+    if name.ends_with('.') {
+        return Err(CommandError::BadRequest(
+            "Filename cannot end with '.'".to_string(),
         ));
     }
 
@@ -152,6 +172,12 @@ fn validate_upload_name(raw: &str) -> Result<String, CommandError> {
     {
         return Err(CommandError::BadRequest(
             "Illegal character in filename; only alphanumeric, '_', '-' are accepted.".to_string(),
+        ));
+    }
+
+    if name.len() > 255 || is_reserved_windows_name(&name) {
+        return Err(CommandError::BadRequest(
+            "Reserved or long filename.".to_string(),
         ));
     }
 
@@ -193,6 +219,31 @@ fn resolve_target_path(root: &Path, relative: &Path) -> Result<PathBuf, CommandE
     if !target.starts_with(root) {
         return Err(CommandError::BadRequest("Invalid path".to_string()));
     }
+
+    let canonical_root = std::fs::canonicalize(root)
+        .map_err(|_| CommandError::BadRequest("Invalid path".to_string()))?;
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        let Component::Normal(segment) = component else {
+            return Err(CommandError::BadRequest("Invalid path".to_string()));
+        };
+        current.push(segment);
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink() {
+                    return Err(CommandError::BadRequest("Invalid path".to_string()));
+                }
+                let canonical = std::fs::canonicalize(&current)
+                    .map_err(|_| CommandError::BadRequest("Invalid path".to_string()))?;
+                if !canonical.starts_with(&canonical_root) {
+                    return Err(CommandError::BadRequest("Invalid path".to_string()));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => return Err(CommandError::BadRequest("Invalid path".to_string())),
+        }
+    }
+
     Ok(target)
 }
 
@@ -300,7 +351,9 @@ pub async fn verify_user_files(
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_relative_path, validate_upload_name};
+    use std::path::PathBuf;
+
+    use super::{normalize_relative_path, resolve_target_path, validate_upload_name};
 
     #[test]
     fn validate_upload_name_rejects_unsafe_extension() {
@@ -308,7 +361,41 @@ mod tests {
     }
 
     #[test]
+    fn validate_upload_name_rejects_trailing_dot_reserved_names_and_oversized_names() {
+        assert!(
+            validate_upload_name("payload.js.").is_err(),
+            "trailing dot must not bypass unsafe extension filtering"
+        );
+        assert!(validate_upload_name("CON.txt").is_err());
+        assert!(validate_upload_name("NUL").is_err());
+        assert!(validate_upload_name(&"a".repeat(256)).is_err());
+    }
+
+    #[test]
     fn normalize_relative_path_rejects_parent_segments() {
         assert!(normalize_relative_path("../secret.txt").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_target_path_rejects_symlink_escaping_files_root() {
+        let root = std::env::temp_dir().join(format!(
+            "tauritavern-file-cmd-symlink-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let files_dir = root.join("files");
+        std::fs::create_dir_all(&files_dir).unwrap();
+        let outside = root.join("outside.txt");
+        std::fs::write(&outside, b"secret").unwrap();
+        let link = files_dir.join("escape.txt");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+        let result = resolve_target_path(&files_dir, PathBuf::from("escape.txt").as_path());
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert!(
+            result.is_err(),
+            "symlink target inside user files directory must be rejected"
+        );
     }
 }

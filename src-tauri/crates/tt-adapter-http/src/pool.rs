@@ -390,7 +390,12 @@ fn build_profile_client(
             .connect_timeout(MCP_CONNECT_TIMEOUT),
     };
 
-    if user_endpoint_route.is_some() {
+    if user_endpoint_route.is_some()
+        && !matches!(
+            profile,
+            HttpClientProfile::ProviderAuthentication | HttpClientProfile::Mcp
+        )
+    {
         builder = builder.redirect(restricted_redirect_policy());
     }
 
@@ -875,5 +880,41 @@ mod tests {
         assert!(!target_hit.recv_timeout(Duration::from_secs(1)).unwrap());
         redirect_handle.join().expect("redirect server thread");
         target_handle.join().expect("redirect target thread");
+    }
+
+    #[tokio::test]
+    async fn user_endpoint_client_preserves_no_redirect_profiles() {
+        for profile in [
+            HttpClientProfile::Mcp,
+            HttpClientProfile::ProviderAuthentication,
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind redirect server");
+            let base_url = format!("http://{}", listener.local_addr().unwrap());
+            let redirect_handle = thread::spawn(move || {
+                let (mut stream, _peer) = listener.accept().expect("accept request");
+                read_request_head(&stream).expect("read request");
+                stream
+                    .write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .expect("write redirect response");
+            });
+            let pool = pool();
+            grant_user_endpoint(&pool, &base_url);
+            let client = pool.user_endpoint_client(profile, &base_url).unwrap();
+
+            let response = client
+                .get(format!("{base_url}/start"))
+                .send()
+                .await
+                .unwrap();
+            redirect_handle.join().expect("redirect server");
+
+            assert_eq!(
+                response.status(),
+                StatusCode::FOUND,
+                "profile {profile:?} must not follow redirects"
+            );
+        }
     }
 }

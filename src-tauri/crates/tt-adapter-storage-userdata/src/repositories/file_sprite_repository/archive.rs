@@ -69,10 +69,12 @@ pub(super) fn import_sprite_pack(
     ensure_destination(destination)?;
     let mut temp_files = TempFiles(Vec::with_capacity(plans.len()));
     let mut prepared = Vec::with_capacity(plans.len());
+    let mut extracted_total_bytes = 0u64;
     for plan in plans {
-        let mut entry = archive.by_index(plan.index).map_err(|error| {
+        let entry = archive.by_index(plan.index).map_err(|error| {
             DomainError::InvalidData(format!("Failed to read sprite pack entry: {error}"))
         })?;
+        let expected_size = entry.size();
         let target_path = destination.join(&plan.file_name);
         let temp_path = unique_temp_path(&target_path);
         let mut output = fs::OpenOptions::new()
@@ -87,18 +89,28 @@ pub(super) fn import_sprite_pack(
                 ))
             })?;
         temp_files.0.push(temp_path.clone());
-        let written = io::copy(&mut entry, &mut output).map_err(|error| {
+        let remaining_budget = MAX_TOTAL_BYTES.saturating_sub(extracted_total_bytes);
+        let entry_limit = expected_size.min(MAX_SINGLE_FILE_BYTES).min(remaining_budget);
+        let mut limited = entry.take(entry_limit.saturating_add(1));
+        let written = io::copy(&mut limited, &mut output).map_err(|error| {
             DomainError::InvalidData(format!(
                 "Failed to extract sprite '{}': {}",
                 plan.file_name, error
             ))
         })?;
-        if written != entry.size() {
+        if written > entry_limit {
+            return Err(DomainError::InvalidData(format!(
+                "Sprite '{}' exceeded allowed extraction size",
+                plan.file_name
+            )));
+        }
+        if written != expected_size {
             return Err(DomainError::InvalidData(format!(
                 "Sprite '{}' was truncated while extracting",
                 plan.file_name
             )));
         }
+        extracted_total_bytes = extracted_total_bytes.saturating_add(written);
         prepared.push(PreparedSprite {
             temp_path,
             target_path,
@@ -193,6 +205,12 @@ fn validate_entry_limits<R: Read + ?Sized>(
             "Sprite pack entry '{}' exceeds {} bytes",
             entry.name(),
             MAX_SINGLE_FILE_BYTES
+        )));
+    }
+    if entry.size() > 0 && entry.compressed_size() == 0 {
+        return Err(DomainError::InvalidData(format!(
+            "Sprite pack entry '{}' has an invalid compressed size",
+            entry.name()
         )));
     }
     if entry.compressed_size() > 0 && entry.size() / entry.compressed_size() > MAX_COMPRESSION_RATIO

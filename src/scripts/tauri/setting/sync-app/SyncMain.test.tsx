@@ -347,3 +347,100 @@ test('sync main unmount clears the mount element', async () => {
     expect(container.innerHTML).toBe('');
     expect(fakes.nearbyListeners.size).toBe(0);
 });
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
+    return { promise, resolve, reject };
+}
+
+test('sync main ignores stale out-of-order refresh and automation status responses and post-unmount completions', async () => {
+    const fakes = createFakes();
+    const baseDevice = fakes.snapshot.devices[0];
+    if (!baseDevice) {
+        throw new Error('Expected initial LAN device fixture');
+    }
+    const { container, handle } = await mountMain(fakes);
+
+    const firstLoad = deferred<typeof fakes.snapshot>();
+    const secondLoad = deferred<typeof fakes.snapshot>();
+    let loadCalls = 0;
+    fakes.client.loadState = () => {
+        loadCalls += 1;
+        return loadCalls === 1 ? firstLoad.promise : secondLoad.promise;
+    };
+
+    let refresh1!: Promise<void>;
+    let refresh2!: Promise<void>;
+    act(() => {
+        refresh1 = handle.refresh();
+        refresh2 = handle.refresh();
+    });
+
+    secondLoad.resolve({
+        ...structuredClone(fakes.snapshot),
+        devices: [{ ...baseDevice, name: 'Fresh Phone' }],
+    });
+    await act(async () => {
+        await refresh2;
+    });
+    expect(within(container).getByText('Fresh Phone')).toBeTruthy();
+
+    firstLoad.resolve({
+        ...structuredClone(fakes.snapshot),
+        devices: [{ ...baseDevice, name: 'Stale Phone' }],
+    });
+    await act(async () => {
+        await refresh1;
+    });
+    expect(within(container).getByText('Fresh Phone')).toBeTruthy();
+    expect(within(container).queryByText('Stale Phone')).toBeNull();
+
+    const firstStatus = deferred<typeof fakes.snapshot.automationStatus>();
+    const secondStatus = deferred<typeof fakes.snapshot.automationStatus>();
+    let statusCalls = 0;
+    fakes.client.getAutomationStatus = () => {
+        statusCalls += 1;
+        return statusCalls === 1 ? firstStatus.promise : secondStatus.promise;
+    };
+    let status1!: Promise<void>;
+    let status2!: Promise<void>;
+    act(() => {
+        status1 = handle.refreshAutomationStatus();
+        status2 = handle.refreshAutomationStatus();
+    });
+    secondStatus.resolve({
+        ...fakes.snapshot.automationStatus,
+        lastError: 'Fresh error',
+        lastErrorAtMs: 5000,
+    });
+    await act(async () => {
+        await status2;
+    });
+    firstStatus.resolve({
+        ...fakes.snapshot.automationStatus,
+        lastError: 'Stale error',
+        lastErrorAtMs: 1000,
+    });
+    await act(async () => {
+        await status1;
+    });
+    expect(container.textContent).toContain('Fresh error');
+    expect(container.textContent).not.toContain('Stale error');
+
+    const pendingAfterUnmount = deferred<typeof fakes.snapshot>();
+    fakes.client.loadState = () => pendingAfterUnmount.promise;
+    let lateRefresh!: Promise<void>;
+    act(() => {
+        lateRefresh = handle.refresh();
+    });
+    act(() => handle.unmount());
+    handles.splice(handles.indexOf(handle), 1);
+    pendingAfterUnmount.reject(new Error('late error after unmount'));
+    await lateRefresh;
+    expect(fakes.errors).toHaveLength(0);
+});

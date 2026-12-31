@@ -118,6 +118,9 @@ export function createSyncController({
     tr: SyncTranslate;
 }): SyncController {
     let state = initialState();
+    let disposed = false;
+    let refreshEpoch = 0;
+    let automationStatusEpoch = 0;
     const listeners = new Set<() => void>();
     const discovery = createSyncDiscovery(client, setState);
 
@@ -133,6 +136,7 @@ export function createSyncController({
     }
 
     function setState(patch: Partial<SyncMainState>): void {
+        if (disposed) return;
         state = { ...state, ...patch };
         for (const listener of listeners) {
             listener();
@@ -144,7 +148,7 @@ export function createSyncController({
     }
 
     function reportError(error: unknown): void {
-        void actions.reportError(error);
+        if (!disposed) void actions.reportError(error);
     }
 
     async function withBusy(name: string, task: () => Promise<void>): Promise<void> {
@@ -154,9 +158,7 @@ export function createSyncController({
         } catch (error) {
             reportError(error);
         } finally {
-            if (state.busy === name) {
-                setState({ busy: '' });
-            }
+            if (!disposed && state.busy === name) setState({ busy: '' });
         }
     }
 
@@ -175,22 +177,36 @@ export function createSyncController({
     }
 
     async function refresh(): Promise<void> {
+        if (disposed) return;
+        const epoch = ++refreshEpoch;
         setState({ loading: true });
         try {
-            applySnapshot(await client.loadState());
+            const snapshot = await client.loadState();
+            if (!disposed && epoch === refreshEpoch) applySnapshot(snapshot);
         } catch (error) {
-            reportError(error);
+            if (!disposed && epoch === refreshEpoch) reportError(error);
         } finally {
-            setState({ loading: false });
+            if (!disposed && epoch === refreshEpoch) setState({ loading: false });
         }
     }
 
     async function refreshAutomationStatus(): Promise<void> {
+        if (disposed) return;
+        const epoch = ++automationStatusEpoch;
         try {
-            setState({ automationStatus: await client.getAutomationStatus() });
+            const automationStatus = await client.getAutomationStatus();
+            if (!disposed && epoch === automationStatusEpoch) setState({ automationStatus });
         } catch (error) {
-            reportError(error);
+            if (!disposed && epoch === automationStatusEpoch) reportError(error);
         }
+    }
+
+    function dispose(): void {
+        disposed = true;
+        refreshEpoch += 1;
+        automationStatusEpoch += 1;
+        listeners.clear();
+        discovery.dispose();
     }
 
     async function persistAutomationConfig(config: SyncAutomationConfig): Promise<void> {
@@ -440,7 +456,7 @@ export function createSyncController({
         refresh,
         refreshAutomationStatus,
         refreshNearbyDevices: discovery.refresh,
-        dispose: discovery.dispose,
+        dispose,
         changeSyncMode,
         setOverwritePolicy,
         editSyncScope,

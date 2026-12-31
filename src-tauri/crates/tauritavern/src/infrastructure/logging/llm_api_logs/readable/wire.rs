@@ -26,6 +26,8 @@ pub(in crate::infrastructure::logging::llm_api_logs) fn format_endpoint(
 
     let _ = url.set_username("");
     let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
 
     let formatted = url.to_string();
     if path.is_empty() {

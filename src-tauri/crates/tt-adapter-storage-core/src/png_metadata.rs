@@ -8,6 +8,7 @@ pub const CHUNK_TYPE_TEXT: [u8; 4] = *b"tEXt";
 pub const CHUNK_TYPE_ZTXT: [u8; 4] = *b"zTXt";
 pub const CHUNK_TYPE_ITXT: [u8; 4] = *b"iTXt";
 pub const CHUNK_TYPE_IEND: [u8; 4] = *b"IEND";
+const MAX_PNG_TEXT_CHUNK_BYTES: usize = 32 * 1024 * 1024;
 
 /// Logical text entry parsed from PNG metadata (tEXt/zTXt/iTXt).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +98,20 @@ fn split_keyword<'a>(
     Ok((&data[..nul], &data[nul + 1..]))
 }
 
+fn decode_zlib_bounded(compressed: &[u8], chunk_name: &str) -> Result<Vec<u8>, DomainError> {
+    let mut decoder = ZlibDecoder::new(compressed).take((MAX_PNG_TEXT_CHUNK_BYTES as u64) + 1);
+    let mut decoded = Vec::new();
+    decoder.read_to_end(&mut decoded).map_err(|error| {
+        DomainError::InvalidData(format!("Failed to decode {chunk_name} metadata: {error}"))
+    })?;
+    if decoded.len() > MAX_PNG_TEXT_CHUNK_BYTES {
+        return Err(DomainError::InvalidData(format!(
+            "Failed to decode {chunk_name} metadata: decompressed payload exceeds {MAX_PNG_TEXT_CHUNK_BYTES} bytes"
+        )));
+    }
+    Ok(decoded)
+}
+
 pub fn parse_text_chunk(
     chunk_type: [u8; 4],
     data: &[u8],
@@ -123,11 +138,7 @@ pub fn parse_text_chunk(
             ));
         }
 
-        let mut decoder = ZlibDecoder::new(compressed_text);
-        let mut decoded = Vec::new();
-        decoder.read_to_end(&mut decoded).map_err(|error| {
-            DomainError::InvalidData(format!("Failed to decode zTXt metadata: {}", error))
-        })?;
+        let decoded = decode_zlib_bounded(compressed_text, "zTXt")?;
 
         return Ok(Some(TextChunk {
             keyword: decode_latin1(keyword),
@@ -161,12 +172,7 @@ pub fn parse_text_chunk(
                 ));
             }
 
-            let mut decoder = ZlibDecoder::new(cursor);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded).map_err(|error| {
-                DomainError::InvalidData(format!("Failed to decode iTXt metadata: {}", error))
-            })?;
-            decoded
+            decode_zlib_bounded(cursor, "iTXt")?
         } else {
             return Err(DomainError::InvalidData(
                 "Failed to decode iTXt metadata: invalid compression flag".to_string(),
@@ -255,7 +261,10 @@ pub fn read_preferred_text_chunk(
         reader.read_exact(&mut header).map_err(io_error)?;
         let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as u64;
         let chunk_type = header[4..].try_into().unwrap();
-        let end = offset + 12 + size;
+        let end = offset
+            .checked_add(12)
+            .and_then(|value| value.checked_add(size))
+            .ok_or_else(|| DomainError::InvalidData("PNG chunk offset overflow".into()))?;
         if end > length {
             return Err(DomainError::InvalidData("truncated PNG chunk".into()));
         }
@@ -266,6 +275,11 @@ pub fn read_preferred_text_chunk(
             chunk_type,
             CHUNK_TYPE_TEXT | CHUNK_TYPE_ITXT | CHUNK_TYPE_ZTXT
         ) {
+            if size > MAX_PNG_TEXT_CHUNK_BYTES as u64 {
+                return Err(DomainError::InvalidData(format!(
+                    "PNG text chunk exceeds {MAX_PNG_TEXT_CHUNK_BYTES} bytes"
+                )));
+            }
             let mut data = vec![0; size as usize];
             reader.read_exact(&mut data).map_err(io_error)?;
             if let Some(keyword) = text_chunk_keyword(chunk_type, &data)?
@@ -325,4 +339,54 @@ pub fn write_utf8_text_chunk(output: &mut Vec<u8>, keyword: &str, text: &str) {
     data.extend_from_slice(&[0; 5]); // Uncompressed iTXt, no language or translated keyword.
     data.extend_from_slice(text.as_bytes());
     write_chunk(output, CHUNK_TYPE_ITXT, &data);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use flate2::Compression;
+    use flate2::write::ZlibEncoder;
+
+    use super::*;
+
+    fn zlib_zeros(len: usize) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+        let chunk = [0u8; 64 * 1024];
+        let mut remaining = len;
+        while remaining > 0 {
+            let take = remaining.min(chunk.len());
+            encoder.write_all(&chunk[..take]).expect("write zeros");
+            remaining -= take;
+        }
+        encoder.finish().expect("finish zlib")
+    }
+
+    #[test]
+    fn parse_text_chunk_rejects_decompression_bombs_in_ztxt_and_itxt() {
+        let compressed = zlib_zeros(33 * 1024 * 1024);
+
+        let mut ztxt = Vec::new();
+        ztxt.extend_from_slice(b"chara\0");
+        ztxt.push(0); // zlib compression method
+        ztxt.extend_from_slice(&compressed);
+        let ztxt_res = parse_text_chunk(CHUNK_TYPE_ZTXT, &ztxt);
+        assert!(
+            matches!(ztxt_res, Err(DomainError::InvalidData(_))),
+            "oversized zTXt decompression must be rejected"
+        );
+
+        let mut itxt = Vec::new();
+        itxt.extend_from_slice(b"chara\0");
+        itxt.push(1); // compressed
+        itxt.push(0); // zlib compression method
+        itxt.push(0); // empty language tag
+        itxt.push(0); // empty translated keyword
+        itxt.extend_from_slice(&compressed);
+        let itxt_res = parse_text_chunk(CHUNK_TYPE_ITXT, &itxt);
+        assert!(
+            matches!(itxt_res, Err(DomainError::InvalidData(_))),
+            "oversized iTXt decompression must be rejected"
+        );
+    }
 }

@@ -1924,3 +1924,50 @@ async fn builtin_skills_reject_mutations_without_changing_files() {
     assert_eq!(read.content, content);
     tokio_fs::remove_dir_all(root).await.unwrap();
 }
+
+#[test]
+fn extract_archive_rejects_zip_entry_whose_stream_exceeds_declared_size() {
+    use std::io::Write;
+    use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+    let root = temp_root("spoofed-zip-size");
+    let archive_path = root.join("spoofed.zip");
+    let dest = root.join("out");
+    std::fs::create_dir_all(&dest).unwrap();
+
+    let payload = vec![b'A'; 4096];
+    let mut raw_zip = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut raw_zip);
+        writer
+            .start_file(
+                "SKILL.md",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .unwrap();
+        writer.write_all(&payload).unwrap();
+        writer.finish().unwrap();
+    }
+    let mut zip_bytes = raw_zip.into_inner();
+    // Spoof uncompressed_size from 4096 to 10 in both local file header (offset 22)
+    // and central directory header (signature PK\x01\x02 + 24 bytes).
+    let declared = (payload.len() as u32).to_le_bytes();
+    let spoofed = 10u32.to_le_bytes();
+    assert_eq!(&zip_bytes[22..26], &declared);
+    zip_bytes[22..26].copy_from_slice(&spoofed);
+    let cd_pos = zip_bytes
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central directory header");
+    assert_eq!(&zip_bytes[cd_pos + 24..cd_pos + 28], &declared);
+    zip_bytes[cd_pos + 24..cd_pos + 28].copy_from_slice(&spoofed);
+    std::fs::write(&archive_path, &zip_bytes).unwrap();
+
+    let err = archive::extract_archive(&archive_path, &dest)
+        .expect_err("spoofed uncompressed size must be rejected");
+    assert!(
+        matches!(err, DomainError::InvalidData(_)),
+        "expected InvalidData, got {err:?}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

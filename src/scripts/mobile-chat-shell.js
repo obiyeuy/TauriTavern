@@ -191,9 +191,10 @@ export function installMobileChatShell({
     languageRow.id = 'tt-language-row';
     languageRow.className = 'tt-language-row';
     languageRow.hidden = true;
-    languageRow.innerHTML = `<span class="tt-settings-icon" data-icon="globe">${icon('globe')}</span><span class="tt-settings-copy"><strong></strong></span><span id="tt-language-current" class="tt-row-value"></span><select id="tt-language-proxy" aria-label="${t('Interface language')}"></select>`;
+    languageRow.innerHTML = `<span class="tt-settings-icon" data-icon="globe">${icon('globe')}</span><span class="tt-settings-copy"><strong></strong></span><span id="tt-language-current" class="tt-row-value"></span><select id="tt-language-proxy"></select>`;
     languageRow.querySelector('strong').textContent = t('Interface language');
     const languageProxy = languageRow.querySelector('#tt-language-proxy');
+    languageProxy.setAttribute('aria-label', t('Interface language'));
     languageProxy.addEventListener('change', () => {
         const nativeLang = document.getElementById('ui_language_select');
         if (!nativeLang || nativeLang.value === languageProxy.value) return;
@@ -651,7 +652,7 @@ export function installMobileChatShell({
             const cached = rolesLoaded;
             action = async signal => {
                 await showCharacters(signal, { cached });
-                rolesLoaded = true;
+                if (!signal?.aborted) rolesLoaded = true;
             };
             showLoading = !cached;
         } else if (target.view === 'history') {
@@ -703,7 +704,7 @@ export function installMobileChatShell({
             const signal = controller?.signal;
             try { await showPanel(id, signal); }
             catch (error) {
-                if (!signal?.aborted) message(`${t('Could not open this view.')} ${error.message}`, () => openPanel(id, label));
+                if (!disposed && !signal?.aborted) message(`${t('Could not open this view.')} ${error.message}`, () => openPanel(id, label));
             }
             return;
         }

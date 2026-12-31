@@ -154,17 +154,26 @@ export function writeClipboardText(text) {
     return invoke('plugin:clipboard-manager|write_text', { text });
 }
 
+const ALLOWED_EXTERNAL_URL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+
 function normalizeExternalUrl(url) {
     const value = String(url instanceof URL ? url.href : url ?? '').trim();
     if (!value) {
         throw new Error('External URL is required');
     }
 
+    let parsed;
     try {
-        return new URL(value, window.location.href).toString();
+        parsed = new URL(value, window.location.href);
     } catch {
         throw new Error(`Invalid external URL: ${value}`);
     }
+
+    if (!ALLOWED_EXTERNAL_URL_PROTOCOLS.has(parsed.protocol.toLowerCase())) {
+        throw new Error(`Unsupported external URL protocol: ${parsed.protocol}`);
+    }
+
+    return parsed.toString();
 }
 
 export async function openExternalUrl(url, openWith) {

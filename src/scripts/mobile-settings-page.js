@@ -41,10 +41,13 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         for (const type of events) element.dispatchEvent(new win.Event(type, { bubbles: true }));
     };
     const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
+    const findByAttr = (selector, attr, value) => [...document.querySelectorAll(selector)]
+        .find(candidate => candidate.getAttribute(attr) === value) || null;
     function nativeLabel(element) {
         const labelled = (element.getAttribute('aria-labelledby') || '').split(/\s+/)
             .map(id => id && document.getElementById(id)?.textContent).filter(Boolean).join(' ');
-        const label = element.closest('label') || (element.id && document.querySelector(`label[for="${element.id}"]`));
+        const label = element.closest('label')
+            || (element.id && findByAttr('label[for]', 'for', element.id));
         return [labelled, label?.textContent, element.getAttribute('aria-label'), label?.getAttribute('title'),
             element.getAttribute('title'), element.getAttribute('placeholder'), element.id]
             .map(clean).find(Boolean) || '';
@@ -55,9 +58,14 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
 
     // Native code often reacts asynchronously (themes, presets, connecting).
     function settle(delays = [400]) {
+        if (disposed) return;
         refresh();
         for (const timer of timers) win.clearTimeout(timer);
-        timers = delays.map(delay => win.setTimeout(() => { refresh(); rebuildIfChanged(); }, delay));
+        timers = delays.map(delay => win.setTimeout(() => {
+            if (disposed) return;
+            refresh();
+            rebuildIfChanged();
+        }, delay));
     }
 
     const sheet = document.createElement('div');
@@ -413,7 +421,7 @@ export function renderSettingsPage({ document, schema, translate: t = text => te
         value.addEventListener('click', () => openEdit(label, element, value, row));
         const range = node.querySelector('input');
         range.setAttribute('aria-label', label);
-        const counter = document.getElementById(`${element.id}_counter`) || document.querySelector(`input[data-for="${element.id}"]`);
+        const counter = document.getElementById(`${element.id}_counter`) || (element.id && findByAttr('input[data-for]', 'data-for', element.id));
         const show = () => {
             syncText(value, counter?.value || element.value);
             const min = Number(range.min || 0);

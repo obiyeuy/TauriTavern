@@ -1,13 +1,26 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fmt;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecretEntry {
     pub id: String,
     pub value: String,
     pub label: String,
     pub active: bool,
+}
+
+impl fmt::Debug for SecretEntry {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SecretEntry")
+            .field("id", &self.id)
+            .field("value", &"[redacted]")
+            .field("label", &self.label)
+            .field("active", &self.active)
+            .finish()
+    }
 }
 
 impl SecretEntry {
@@ -391,5 +404,23 @@ mod tests {
         );
         assert!(secrets.delete_secret("api_key_openai", Some(&second_id)));
         assert!(!secrets.secrets.contains_key("api_key_openai"));
+    }
+
+    #[test]
+    fn debug_output_redacts_secret_values() {
+        let mut secrets = Secrets::new();
+        let secret_value = "sk-live-do-not-leak-987654321";
+        secrets.write_secret(
+            "api_key_openai".to_string(),
+            secret_value.to_string(),
+            "Primary".to_string(),
+        );
+
+        let entry_debug = format!("{:?}", secrets.secrets["api_key_openai"][0]);
+        let secrets_debug = format!("{secrets:?}");
+
+        assert!(!entry_debug.contains(secret_value), "{entry_debug}");
+        assert!(entry_debug.contains("[redacted]"), "{entry_debug}");
+        assert!(!secrets_debug.contains(secret_value), "{secrets_debug}");
     }
 }
