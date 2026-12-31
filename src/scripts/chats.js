@@ -965,7 +965,7 @@ export function isExternalMediaAllowed() {
  * Expands the message media attachment.
  * @param {number} messageId Message ID
  * @param {number} mediaIndex Media index
- * @returns {HTMLElement} Enlarged media element
+ * @returns {HTMLElement | undefined} Enlarged media element when the current attachment supports expansion
  */
 function expandMessageMedia(messageId, mediaIndex) {
     if (isNaN(messageId) || isNaN(mediaIndex)) {
@@ -982,11 +982,12 @@ function expandMessageMedia(messageId, mediaIndex) {
     }
 
     const mediaAttachment = message.extra.media[mediaIndex];
-    const title = mediaAttachment.title || message.extra.title || '';
 
     if (!mediaAttachment) {
         return;
     }
+
+    const title = mediaAttachment.title || message.extra.title || '';
 
     if (mediaAttachment.type === MEDIA_TYPE.AUDIO) {
         console.warn('Audio media cannot be expanded');
@@ -1068,15 +1069,34 @@ function expandMessageMedia(messageId, mediaIndex) {
  * Deletes an image from a message.
  * @param {number} messageId Message ID
  * @param {number} mediaIndex Image index
- * @param {JQuery<HTMLElement>} messageBlock Message block element
  */
-async function deleteMessageMedia(messageId, mediaIndex, messageBlock) {
+async function deleteMessageMedia(messageId, mediaIndex) {
     if (isNaN(messageId) || isNaN(mediaIndex)) {
         console.warn('Invalid message ID or media index');
         return;
     }
 
-    const deleteUrls = [];
+    const message = chat[messageId];
+    if (!Array.isArray(message?.extra?.media)) {
+        console.debug('Message has no media');
+        return;
+    }
+    if (!message.extra.media[mediaIndex]) {
+        console.warn('Invalid media index for message');
+        return;
+    }
+
+    const locationIdentity = getCurrentChatLocationIdentity();
+    const swipeId = message.swipe_id;
+    const originalMedia = message.extra.media.map(media => ({ media, url: media.url }));
+    const selected = originalMedia[mediaIndex];
+    const isCurrentLocation = () => locationIdentity === getCurrentChatLocationIdentity()
+        && chat.includes(message) && message.swipe_id === swipeId;
+    const isCurrentTarget = target => isCurrentLocation()
+        && message.extra?.media?.includes(target.media) && target.media.url === target.url;
+    const reportLocationChanged = deletedUrl => onFileAttachmentError(new Error(deletedUrl
+        ? t`File ${deletedUrl} was deleted, but the attachment location changed. Reopen its location to refresh the references.`
+        : t`The attachment location changed. Please retry from its current location.`));
     const deleteFromServerId = 'delete_media_files_checkbox';
     let deleteFromServer = true;
 
@@ -1112,46 +1132,45 @@ async function deleteMessageMedia(messageId, mediaIndex, messageBlock) {
         return;
     }
 
-    /** @type {ChatMessage} */
-    const message = chat[messageId];
-
-    if (!Array.isArray(message?.extra?.media)) {
-        console.debug('Message has no media');
-        return;
-    }
-
-    if (mediaIndex < 0 || mediaIndex >= message.extra.media.length) {
-        console.warn('Invalid media index for message');
-        return;
-    }
-
-    deleteUrls.push(message.extra.media[mediaIndex].url);
-    message.extra.media.splice(mediaIndex, 1);
-
-    if (message.extra.media_index === mediaIndex) {
-        const newIndex = mediaIndex > 0 ? mediaIndex - 1 : 0;
-        message.extra.media_index = clamp(newIndex, 0, message.extra.media.length - 1);
-    }
-
-    if (value === POPUP_RESULT.CUSTOM1) {
-        for (const media of message.extra.media) {
-            deleteUrls.push(media.url);
+    const targets = value === POPUP_RESULT.CUSTOM1
+        ? [selected, ...originalMedia.filter(target => target !== selected)]
+        : [selected];
+    const deletedUrls = new Set();
+    for (const target of targets) {
+        if (!isCurrentTarget(target)) {
+            reportLocationChanged(deletedUrls.has(target.url) ? target.url : undefined);
+            break;
         }
-        delete message.extra.media;
-        delete message.extra.inline_image;
-        delete message.extra.title;
-        delete message.extra.append_title;
-    }
-
-    if (deleteFromServer) {
-        for (const url of deleteUrls) {
-            if (!url) continue;
-            await deleteMediaFromServer(url, true);
+        if (deleteFromServer && target.url && !deletedUrls.has(target.url)) {
+            if (!await deleteMediaFromServer(target.url)) break;
+            deletedUrls.add(target.url);
         }
-    }
+        if (!isCurrentTarget(target)) {
+            reportLocationChanged(deletedUrls.has(target.url) ? target.url : undefined);
+            break;
+        }
 
-    await saveChatConditional();
-    appendMediaToMessage(message, messageBlock, SCROLL_BEHAVIOR.KEEP);
+        const media = message.extra.media;
+        const selectedMedia = media[getMediaIndex(message)];
+        const index = media.indexOf(target.media);
+        media.splice(index, 1);
+        const selectedIndex = media.indexOf(selectedMedia);
+        message.extra.media_index = selectedIndex >= 0 ? selectedIndex : Math.max(0, index - 1);
+
+        if (value === POPUP_RESULT.CUSTOM1 && message.extra.media.length === 0) {
+            delete message.extra.media;
+            delete message.extra.inline_image;
+            delete message.extra.title;
+            delete message.extra.append_title;
+        }
+
+        await saveChatConditional();
+        if (!isCurrentLocation()) {
+            reportLocationChanged(deletedUrls.has(target.url) ? target.url : undefined);
+            return;
+        }
+        appendMediaToMessage(message, $(`#chat .mes[mesid="${chat.indexOf(message)}"]`), SCROLL_BEHAVIOR.KEEP);
+    }
 }
 
 /**
@@ -1197,18 +1216,11 @@ export async function deleteMediaFromServer(url, silent = false) {
             body: JSON.stringify({ path: url }),
         });
 
-        if (!result.ok) {
-            if (!silent) {
-                const error = await result.text();
-                throw new Error(error);
-            }
-            return false;
-        }
-
+        await requireOkResponse(result, 'Delete media');
         await eventSource.emit(event_types.MEDIA_ATTACHMENT_DELETED, url);
         return true;
     } catch (error) {
-        toastr.error(String(error), t`Could not delete image`);
+        if (!silent) toastr.error(String(error), t`Could not delete image`);
         console.error('Could not delete image', error);
         return false;
     }
@@ -2593,11 +2605,11 @@ export function initChatUtilities() {
     });
     chatElement.on('click', '.mes_media_enlarge', async function () {
         const { messageId, mediaIndex } = getMediaContainerInfo.call(this);
-        expandMessageMedia(messageId, mediaIndex).click();
+        expandMessageMedia(messageId, mediaIndex)?.click();
     });
     chatElement.on('click', '.mes_media_delete', async function () {
-        const { messageId, mediaIndex, messageBlock } = getMediaContainerInfo.call(this);
-        await deleteMessageMedia(messageId, mediaIndex, messageBlock);
+        const { messageId, mediaIndex } = getMediaContainerInfo.call(this);
+        await deleteMessageMedia(messageId, mediaIndex);
     });
     chatElement.on('click', '.mes_media_list', async function () {
         const { messageId, messageBlock } = getMediaContainerInfo.call(this);
