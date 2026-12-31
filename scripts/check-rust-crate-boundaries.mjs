@@ -672,6 +672,10 @@ function loadWorkspaceMetadata() {
         maxBuffer: 64 * 1024 * 1024,
     });
 
+    if (result.error) {
+        throw result.error;
+    }
+
     if (result.status !== 0) {
         throw new Error(`cargo metadata failed:\n${result.stderr || result.stdout}`);
     }
