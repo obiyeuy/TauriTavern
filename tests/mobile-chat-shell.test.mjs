@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Window } from 'happy-dom';
 import { installMobileChatShell } from '../src/scripts/mobile-chat-shell.js';
 import { renderSettingsPage } from '../src/scripts/mobile-settings-page.js';
-import { connectionPage, formattingPage, generationPage, personaPage, worldInfoPage } from '../src/scripts/mobile-settings-schema.js';
+import { backgroundPage, connectionPage, formattingPage, generationPage, personaPage, worldInfoPage } from '../src/scripts/mobile-settings-schema.js';
 
 async function fixture() {
     const window = new Window({ width: 375, height: 812 });
@@ -41,13 +41,21 @@ test('角色入口与返回共用原生面板，选卡成功后回到聊天', as
     const f = await fixture();
     assert.equal(f.document.body.dataset.ttChatView, 'roles');
     assert.ok(f.calls.includes('roles'));
-    assert.equal(f.document.querySelector('#tt-chat-menu').hidden, false);
+    assert.equal(f.document.querySelector('#tt-chat-tabs').hidden, false);
     assert.equal(f.shell.back(), false, 'The conversation list is the navigation root');
     f.changeChat('角色乙');
     assert.equal(f.document.body.dataset.ttChatView, 'chat');
     assert.match(f.document.querySelector('#tt-chat-title').textContent, /角色乙/);
     assert.equal(f.document.querySelector('#tt-chat-back').hidden, false);
-    assert.equal(f.document.querySelector('#tt-chat-menu').hidden, true);
+    assert.equal(f.document.querySelector('#tt-chat-tabs').hidden, true);
+    const profile = f.document.querySelector('.tt-chat-heading');
+    assert.equal(profile.getAttribute('role'), 'button');
+    profile.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    assert.equal(f.document.body.dataset.ttChatView, 'panel');
+    assert.ok(f.calls.includes('character-card'));
+    f.shell.back();
+    assert.equal(f.document.body.dataset.ttChatView, 'chat');
     assert.equal(f.shell.back(), true);
     assert.equal(f.document.body.dataset.ttChatView, 'roles');
     f.shell.dispose();
@@ -68,17 +76,17 @@ test('生成或保存中拒绝角色和历史跳转，避免丢失当前聊天',
     f.shell.dispose();
 });
 
-test('更多保留世界书、导入和原生设置，并提供稳定返回路径', async () => {
+test('设置页全局搜索覆盖模型与工坊入口，并提供稳定返回路径', async () => {
     const f = await fixture();
     await f.shell.navigate('more');
     assert.equal(f.document.querySelector('#tt-more-panel').hidden, false);
-    assert.ok(f.document.querySelector('[data-tt-panel="WorldInfo"]'));
-    assert.ok(f.document.querySelector('[data-tt-panel="rm_extensions_block"]'));
     const search = f.document.querySelector('#tt-settings-search input');
     search.value = 'Regex';
     search.dispatchEvent(new f.window.Event('input', { bubbles: true }));
-    assert.equal(f.document.querySelector('[data-tt-panel="WorldInfo"]').hidden, true);
-    assert.equal(f.document.querySelector('[data-tt-panel="rm_extensions_block"]').hidden, false);
+    const results = f.document.querySelector('.tt-settings-search-results');
+    assert.equal(results.hidden, false);
+    assert.equal(results.querySelector('[data-tt-panel="WorldInfo"]').hidden, true);
+    assert.equal(results.querySelector('[data-tt-panel="rm_extensions_block"]').hidden, false);
     search.value = 'no such setting';
     search.dispatchEvent(new f.window.Event('input', { bubbles: true }));
     assert.equal(f.document.querySelector('#tt-settings-empty').hidden, false);
@@ -93,20 +101,32 @@ test('更多保留世界书、导入和原生设置，并提供稳定返回路�
     f.shell.dispose();
 });
 
-test('Telegram 抽屉提供账户、当前会话和主题入口', async () => {
+test('底部 4-Tab 导航提供聊天、模型、工坊、设置与日/夜/OLED 主题切换', async () => {
     const f = await fixture();
-    const drawer = f.document.querySelector('#tt-chat-tabs');
-    assert.ok(drawer.querySelector('#tt-nav-profile'));
-    assert.ok(drawer.querySelector('#tt-nav-chat'));
-    assert.ok(drawer.querySelector('#tt-nav-theme'));
-    drawer.querySelector('#tt-nav-theme').click();
+    const tabs = f.document.querySelector('#tt-chat-tabs');
+    assert.equal(tabs.querySelectorAll('[data-tt-route]').length, 4);
+    await f.shell.navigate('ai');
+    assert.equal(f.document.querySelector('#tt-ai-panel').hidden, false);
+    assert.ok(f.document.querySelector('#tt-ai-panel [data-tt-panel="rm_api_block"]'));
+    await f.shell.navigate('library');
+    assert.equal(f.document.querySelector('#tt-library-panel').hidden, false);
+    assert.ok(f.document.querySelector('#tt-library-panel [data-tt-panel="WorldInfo"]'));
+    await f.shell.navigate('more');
+    const switcher = f.document.querySelector('#tt-theme-switcher');
+    switcher.querySelector('[data-tt-scheme="night"]').click();
     assert.equal(f.document.body.dataset.ttColorScheme, 'night');
-    assert.equal(drawer.querySelector('#tt-nav-theme').getAttribute('aria-pressed'), 'true');
-    drawer.querySelector('#tt-nav-theme').click();
+    assert.equal(switcher.querySelector('[data-tt-scheme="night"]').getAttribute('aria-checked'), 'true');
+    switcher.querySelector('[data-tt-scheme="oled"]').click();
+    assert.equal(f.document.body.dataset.ttColorScheme, 'oled');
+    switcher.querySelector('[data-tt-scheme="day"]').click();
     assert.equal(f.document.body.dataset.ttColorScheme, 'day');
-    assert.equal(drawer.querySelector('[data-tt-route="history"]'), null, 'History belongs to the chat menu, not the drawer');
-    assert.ok(drawer.querySelector('[data-tt-shortcut="WorldInfo"]'));
-    assert.match(drawer.querySelector('#tt-nav-chat-name').textContent, /角色甲/);
+    const day = switcher.querySelector('[data-tt-scheme="day"]');
+    day.focus();
+    day.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    assert.equal(f.document.body.dataset.ttColorScheme, 'night');
+    assert.equal(f.document.activeElement.dataset.ttScheme, 'night');
+    assert.equal([...switcher.querySelectorAll('[role="radio"]')].filter(button => button.tabIndex === 0).length, 1);
+    assert.match(f.document.querySelector('#tt-nav-chat-name').textContent, /角色甲/);
     f.shell.dispose();
 });
 
@@ -128,7 +148,7 @@ test('列表搜索收在顶栏，返回先退出搜索并清空原生筛选', as
     assert.equal(searchButton.getAttribute('aria-expanded'), 'true');
     const box = f.document.querySelector('#tt-chat-search-input');
     assert.equal(box.hidden, false, 'The query is typed in the app bar');
-    assert.equal(f.document.querySelector('#tt-chat-menu').hidden, true);
+    assert.equal(f.document.querySelector('#tt-chat-back').hidden, false);
     box.value = '角色';
     box.dispatchEvent(new f.window.Event('input', { bubbles: true }));
     assert.equal(field.value, '角色', 'The native field stays the query owner');
@@ -178,12 +198,10 @@ test('聊天菜单和设置返回到打开它们的页面，关闭菜单不改�
     assert.equal(f.shell.back(), true);
     assert.equal(f.document.querySelector('#tt-chat-actions').hidden, true);
     assert.equal(f.document.body.dataset.ttChatView, 'chat');
-    await f.shell.navigate('more');
-    f.shell.back();
-    assert.equal(f.document.body.dataset.ttChatView, 'chat');
     await f.shell.navigate('history');
     f.shell.back();
     assert.equal(f.document.body.dataset.ttChatView, 'chat');
+    await f.shell.navigate('more');
     f.shell.back();
     assert.equal(f.document.body.dataset.ttChatView, 'roles');
 });
@@ -206,20 +224,13 @@ test('原生面板失败时保留更多入口并显示可恢复的错误', async
     f.shell.dispose();
 });
 
-test('抽屉打开时 Tab 将外部焦点带入菜单，返回优先关闭抽屉', async () => {
+test('一级 Tab 切换采用零动画瞬切，非首页 Tab 返回回到聊天列表', async () => {
     const f = await fixture();
-    const menu = f.document.querySelector('#tt-chat-menu');
-    const drawer = f.document.querySelector('#tt-chat-tabs');
-    menu.click();
-    menu.focus();
-    const tab = new f.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-    menu.dispatchEvent(tab);
-    assert.equal(tab.defaultPrevented, true);
-    assert.ok(drawer.contains(f.document.activeElement));
+    await f.shell.navigate('ai');
+    assert.equal(f.document.body.dataset.ttMotion, 'tab');
+    assert.equal(f.document.body.dataset.ttRootTab, 'true');
     assert.equal(f.shell.back(), true);
-    assert.equal(f.document.body.dataset.ttNavOpen, 'false');
-    assert.equal(drawer.inert, true);
-    assert.equal(f.document.activeElement, menu);
+    assert.equal(f.document.body.dataset.ttChatView, 'roles');
     f.shell.dispose();
 });
 
@@ -318,7 +329,7 @@ test('设置页重新分组后焦点仍回到原生来源对应的行', context 
     assert.match(sourceRow.textContent, /API B/);
 });
 
-test('原生编辑入口和手机概览使用同一个侧栏当前项', async context => {
+test('原生编辑入口和手机概览使用同一个底栏当前项', async context => {
     const window = new Window({ width: 1024, height: 768 });
     context.after(() => window.happyDOM.close());
     const document = window.document;
@@ -332,10 +343,10 @@ test('原生编辑入口和手机概览使用同一个侧栏当前项', async co
     context.after(() => shell.dispose());
     await shell.ready;
     await shell.openPanel('WorldInfo', '世界书');
-    assert.equal(document.querySelector('[data-tt-shortcut="WorldInfo"]').getAttribute('aria-current'), 'page');
+    assert.equal(document.querySelector('[data-tt-route="library"]').getAttribute('aria-current'), 'page');
     await shell.openPanel('native:WorldInfo', '世界书');
-    assert.equal(document.querySelector('[data-tt-shortcut="WorldInfo"]').getAttribute('aria-current'), 'page',
-        'The full native editor remains the same sidebar destination');
+    assert.equal(document.querySelector('[data-tt-route="library"]').getAttribute('aria-current'), 'page',
+        'The full native editor remains the same tab destination');
     assert.equal(document.querySelector('[data-tt-route="more"]').hasAttribute('aria-current'), false);
 });
 
@@ -453,10 +464,17 @@ test('慢设置页准备和取消期间不呈现上一页的可编辑内容', as
     context.after(() => shell.dispose());
     await shell.ready;
     await shell.openPanel('old', '旧页');
+    document.querySelector('#tt-settings-page .tt-sp-row').click();
+    const oldSheet = document.querySelector('#tt-settings-page .tt-sp-sheet');
+    assert.equal(oldSheet.hidden, false);
     const loading = shell.openPanel('new', '新页');
     await entered.promise;
     const page = document.getElementById('tt-settings-page');
     assert.equal(page.querySelectorAll('.tt-sp-row').length, 0, 'A new title cannot describe still-editable fields from the previous page');
+    assert.equal(oldSheet.hidden, true, 'Leaving a cached page closes its editor');
+    const tab = new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.dispatchEvent(tab);
+    assert.equal(tab.defaultPrevented, false, 'A detached cached sheet cannot capture the new page’s keyboard');
     await shell.navigate('more');
     pending.resolve();
     await loading;
@@ -702,14 +720,24 @@ test('用户设定页把原生卡片列成会话式行，点击即选择，当�
     page.dispose();
 });
 
-test('世界信息页的多选框逐项切换启用的世界书，选择框保持打开', () => {
+test('世界信息页的多选框逐项切换启用的世界书，并直接展示条目开关与编辑器', () => {
     const window = new Window();
     const document = window.document;
     document.body.innerHTML = `<div id="WorldInfo">
         <select id="world_info" multiple><option value="">-- 无 --</option><option value="0" selected>森林</option><option value="1">海岸</option></select>
         <select id="world_editor_select"><option value="0">森林</option></select>
         <div id="world_popup_new">新条目</div>
+        <div id="world_popup_entries_list">
+            <div class="world_entry" id="entry_0">
+                <div class="fa-solid fa-toggle-on killSwitch"></div>
+                <textarea name="comment">森林神殿</textarea>
+                <textarea name="key">神殿, 古树</textarea>
+                <textarea name="content">古老神殿的守卫法则。</textarea>
+            </div>
+        </div>
     </div>`;
+    const kill = document.querySelector('.killSwitch');
+    kill.addEventListener('click', () => kill.classList.toggle('fa-toggle-off'));
     let changes = 0;
     document.getElementById('world_info').addEventListener('change', () => { changes++; });
     const page = renderSettingsPage({ document, schema: worldInfoPage, openNative() {} });
@@ -726,7 +754,14 @@ test('世界信息页的多选框逐项切换启用的世界书，选择框保�
     assert.equal(changes, 1);
     assert.equal(page.closeSheet(), true, 'The sheet stays open for more choices');
     assert.match(row.textContent, /森林, 海岸/);
-    assert.match(page.element.querySelector('.tt-sp-link').textContent, /Edit entries/);
+    const loreRow = page.element.querySelector('.tt-sp-lore-row');
+    assert.match(loreRow.textContent, /森林神殿/);
+    assert.match(loreRow.textContent, /神殿, 古树/);
+    const loreToggle = loreRow.querySelector('.tt-sp-lore-toggle');
+    assert.equal(loreToggle.getAttribute('aria-checked'), 'true');
+    loreToggle.click();
+    assert.equal(loreToggle.getAttribute('aria-checked'), 'false');
+    assert.match(page.element.querySelector('.tt-sp-link').textContent, /Advanced lorebook editor/);
     page.dispose();
 });
 
@@ -769,4 +804,89 @@ test('释放界面后恢复原生导航，不遗留订阅或重复节点', async
     assert.ok(!f.document.body.classList.contains('tt-mobile-chat-shell'));
     assert.equal(f.document.querySelector('#tt-chat-tabs'), null);
     assert.equal(f.document.querySelector('#tt-more-panel'), null);
+});
+
+test('缓存设置页的准备失败沿原导航错误入口呈现并允许重试', async context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    document.body.innerHTML = '<main id="sheld"></main><input id="setting" value="current">';
+    let fail = false;
+    const shell = installMobileChatShell({
+        document, getChat: () => ({}), busy: () => '', closePanels() {},
+        showCharacters() {}, showPanel() {}, notify() {},
+        subscribeChatChanged: () => () => {},
+        settingsPages: { test: { sections: [{ title: 'Settings', rows: [{ id: 'setting' }] }] } },
+        async preparePage() { if (fail) throw new Error('Current list is unavailable'); },
+    });
+    context.after(() => shell.dispose());
+    await shell.ready;
+    await shell.openPanel('test', 'Test');
+    await shell.navigate('library');
+    fail = true;
+    await shell.openPanel('test', 'Test');
+    assert.match(document.querySelector('#tt-chat-feedback').textContent, /Current list is unavailable/);
+    assert.equal(document.body.dataset.ttChatView, 'library');
+    fail = false;
+    await shell.openPanel('test', 'Test');
+    assert.equal(document.body.dataset.ttChatView, 'page');
+    assert.equal(document.querySelector('#tt-chat-feedback').hidden, true);
+});
+
+test('世界书原生列表替换同编号条目后，缓存页面使用当前条目', context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    document.body.innerHTML = '<div id="WorldInfo"><div id="world_popup_entries_list"><div class="world_entry" id="entry_0"><div class="killSwitch fa-toggle-on"></div><textarea name="comment">First book</textarea></div></div></div>';
+    const page = renderSettingsPage({ document, schema: worldInfoPage });
+    context.after(() => page.dispose());
+    document.body.append(page.element);
+    const original = document.querySelector('.world_entry');
+    const replacement = original.cloneNode(true);
+    replacement.querySelector('textarea').value = 'Current book';
+    let toggled = 0;
+    replacement.querySelector('.killSwitch').addEventListener('click', () => { toggled++; });
+    original.replaceWith(replacement);
+    page.refresh();
+    assert.match(page.element.querySelector('.tt-sp-lore-main').textContent, /Current book/);
+    page.element.querySelector('.tt-sp-lore-toggle').click();
+    assert.equal(toggled, 1, 'The current native entry owns the action even when its ID is reused');
+});
+
+test('壁纸网格延续原生缩略图，并按可见范围准备隐藏原生列表的图片', async context => {
+    const window = new Window();
+    context.after(() => window.happyDOM.close());
+    const document = window.document;
+    document.body.innerHTML = '<div id="bg1"></div><div id="Backgrounds"><div id="bg_menu_content"><div class="bg_example" bgfile="forest.png"><div class="bg_example_img"></div><div class="thumbnail-clipper" style="background-image:url(forest-thumb.png)"><span class="BGSampleTitle">Forest</span></div></div><div class="bg_example" bgfile="sea.png"><div class="bg_example_img"></div><div class="thumbnail-clipper lazy-load-background"><span class="BGSampleTitle">Sea</span></div></div></div></div>';
+    let intersection;
+    const observed = new Set();
+    window.IntersectionObserver = class {
+        constructor(callback) { intersection = callback; }
+        observe(node) { observed.add(node); }
+        unobserve(node) { observed.delete(node); }
+        disconnect() { observed.clear(); }
+    };
+    const requests = [];
+    const page = renderSettingsPage({
+        document, schema: backgroundPage,
+        async resolveBackgroundThumbnail(source) {
+            requests.push(source.getAttribute('bgfile'));
+            return 'url(sea-thumb.png)';
+        },
+    });
+    context.after(() => page.dispose());
+    document.body.append(page.element);
+    const tiles = [...page.element.querySelectorAll('.tt-sp-wp-tile')];
+    assert.match(tiles[0].style.backgroundImage, /forest-thumb\.png/);
+    assert.equal(tiles[0].getAttribute('aria-label'), 'Forest');
+    assert.deepEqual(requests, [], 'Hidden native thumbnails must not all be prepared eagerly');
+    intersection([{ target: tiles[1], isIntersecting: true }]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, ['sea.png']);
+    assert.match(tiles[1].style.backgroundImage, /sea-thumb\.png/);
+    document.querySelector('.thumbnail-clipper').style.backgroundImage = 'url(updated-thumb.png)';
+    page.refresh();
+    assert.match(page.element.querySelector('.tt-sp-wp-tile').style.backgroundImage, /updated-thumb\.png/);
+    page.dispose();
+    assert.equal(observed.size, 0);
 });

@@ -1,6 +1,7 @@
 import { eventSource, event_types } from './events.js';
 import { isMobileHost } from './util/host-identity.js';
 import {
+    characters,
     getCurrentChatDetails,
     flushPendingSettingsSave,
     isChatSaving,
@@ -11,7 +12,8 @@ import {
 } from '../script.js';
 import { flushPendingSecretWrites } from './secrets.js';
 import { getPresetApplicationPromise, validateVertexAIServiceAccount } from './openai.js';
-import { setNavbarDrawerOpen } from '../script.js';
+import { getBackgroundThumbnailUrl } from './backgrounds.js';
+import { flushWorldInfoSaves } from './world-info-persistence.js';
 import { isTopLevelDrawerOpen, setTopLevelDrawerOpen, subscribeDrawerState } from './drawers.js';
 import { installMobileChatShell } from './mobile-chat-shell.js';
 import { mobileSettingsPages } from './mobile-settings-schema.js';
@@ -21,6 +23,8 @@ import { handleBackNavigation } from '../tauri/main/back-navigation.js';
 
 let installedShell;
 let closingPanels = false;
+let rolesDirty = true;
+let lastCharacterCount = -1;
 
 /** Reveal the page hidden by the startup script in index.html. */
 export function endMobileBoot() {
@@ -40,12 +44,22 @@ function panelToggle(panelId) {
     return { panel, toggle };
 }
 
-async function openDrawer(panelId, signal) {
+/**
+ * Open a native drawer synchronously for instant Android page transitions.
+ * Skips desktop drawer animation delays and global textarea height reflows.
+ */
+function openDrawerSync(panelId) {
     const { panel } = panelToggle(panelId);
-    if (!isTopLevelDrawerOpen(panel)) {
-        await setNavbarDrawerOpen(panel, true);
+    if (isTopLevelDrawerOpen(panel)) return;
+    closingPanels = true;
+    try {
+        for (const openPanel of document.querySelectorAll('#top-settings-holder .drawer-content.openDrawer:not(.pinnedOpen)')) {
+            if (openPanel !== panel) setTopLevelDrawerOpen(openPanel, false);
+        }
+        setTopLevelDrawerOpen(panel, true);
+    } finally {
+        closingPanels = false;
     }
-    if (signal?.aborted) return;
 }
 
 function closeNativePanels() {
@@ -60,9 +74,20 @@ function closeNativePanels() {
     }
 }
 
-async function showCharacters(signal) {
-    await openDrawer('right-nav-panel', signal);
+function hasRenderedCharacters() {
+    const list = document.getElementById('rm_print_characters_block');
+    return Boolean(list && list.childElementCount > 0);
+}
+
+async function showCharacters(signal, { cached = false } = {}) {
+    openDrawerSync('right-nav-panel');
     if (signal?.aborted) return;
+    const countChanged = characters.length !== lastCharacterCount;
+    if (cached && !rolesDirty && !countChanged && hasRenderedCharacters()) {
+        return;
+    }
+    rolesDirty = false;
+    lastCharacterCount = characters.length;
     await select_rm_characters({ signal, preservePage: true });
 }
 
@@ -81,22 +106,26 @@ async function showPanel(requestedPanel, signal) {
         return;
     }
     if (panelId === 'right-nav-panel') {
-        await showCharacters(signal);
+        await showCharacters(signal, { cached: false });
         return;
     }
     // Character profile and creation are tabs of the native character drawer;
     // its own buttons switch the tab so no form state is duplicated here.
     if (panelId === 'character-card' || panelId === 'character-create') {
-        await openDrawer('right-nav-panel', signal);
+        openDrawerSync('right-nav-panel');
         if (signal?.aborted) return;
         document.getElementById(panelId === 'character-card' ? 'rm_button_selected_ch' : 'rm_button_create')?.click();
         return;
     }
-    await openDrawer(panelId, signal);
+    openDrawerSync(panelId);
 }
 
-/** Render native lists that a mobile page mirrors but only fill on demand. */
+/** Render native lists or populate character form fields before a mobile page mirrors them. */
 async function preparePage(panelId) {
+    if (panelId === 'character-card' || panelId === 'character-create') {
+        document.getElementById(panelId === 'character-card' ? 'rm_button_selected_ch' : 'rm_button_create')?.click();
+        return;
+    }
     if (panelId === 'PersonaManagement') {
         const { getUserAvatars } = await import('./personas.js');
         await getUserAvatars(true);
@@ -124,6 +153,8 @@ function busyReason() {
 /** Install once after APP_READY; no-op on desktop and web fixtures. */
 export function installMobileChatShellRuntime() {
     if (!isMobileHost() || installedShell) return installedShell;
+    rolesDirty = true;
+    lastCharacterCount = -1;
     installedShell = installMobileChatShell({
         document,
         getChat: currentChat,
@@ -136,6 +167,11 @@ export function installMobileChatShellRuntime() {
         requestBack: handleBackNavigation,
         settingsPages: mobileSettingsPages,
         preparePage,
+        resolveBackgroundThumbnail: source => getBackgroundThumbnailUrl(
+            source.getAttribute('bgfile'),
+            source.getAttribute('custom') === 'true',
+            source.getAttribute('animated') === 'true',
+        ),
         saveSettings: async element => {
             // A user acknowledgement waits for the native selection operation.
             // Its event subscribers can save the already-published state independently.
@@ -146,6 +182,7 @@ export function installMobileChatShellRuntime() {
             } while (application !== getPresetApplicationPromise());
             if (element?.id === 'vertexai_service_account_json' && element.value.trim()) await validateVertexAIServiceAccount();
             await flushPendingSecretWrites();
+            if (element?.closest('#world_popup_entries_list')) await flushWorldInfoSaves('mobile_entry_save');
             if (await flushPendingSettingsSave(true) === false) throw new Error(translate('Settings could not be saved.'));
         },
         subscribeChatChanged: listener => {
@@ -183,6 +220,14 @@ export function installMobileChatShellRuntime() {
     };
     document.addEventListener('tt-mobile-chat-history-request', openMobileHistory);
     const removeBackHandler = pushBackNavigationHandler(() => shell.back(), { layer: 'navigation' });
+    const markRolesDirty = () => { rolesDirty = true; };
+    const roleMutationEvents = [
+        event_types.CHARACTER_EDITED,
+        event_types.CHARACTER_DELETED,
+        event_types.CHARACTER_DUPLICATED,
+        event_types.GROUP_UPDATED,
+    ].filter(Boolean);
+    for (const event of roleMutationEvents) eventSource.on(event, markRolesDirty);
     const refreshEvents = [event_types.ONLINE_STATUS_CHANGED, event_types.GENERATION_STARTED,
         event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED, event_types.CHARACTER_EDITED];
     for (const event of refreshEvents) eventSource.on(event, shell.refresh);
@@ -199,6 +244,7 @@ export function installMobileChatShellRuntime() {
         removeBackHandler();
         for (const unsubscribe of subscriptions) unsubscribe();
         document.removeEventListener('tt-chat-history-state-change', historyChanged);
+        for (const event of roleMutationEvents) eventSource.removeListener(event, markRolesDirty);
         for (const event of refreshEvents) eventSource.removeListener(event, shell.refresh);
         document.removeEventListener('tt-mobile-chat-more-request', openMobileMore);
         document.removeEventListener('tt-mobile-chat-panel-request', openMobilePanel);
