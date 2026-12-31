@@ -329,6 +329,9 @@ export async function getGroupChat(groupId, reload = false, { allowNewChat = fal
             resetChatSurfaceView();
             // Greeting hooks may save metadata; establish the chat and its identity first.
             await saveGroupChat(groupId, false, false, CHAT_COMMIT_REASON.MAINTENANCE);
+            if (!isStillActive()) {
+                return;
+            }
             for (let member of group.members) {
                 if (!isStillActive()) {
                     return;
@@ -352,9 +355,18 @@ export async function getGroupChat(groupId, reload = false, { allowNewChat = fal
                 await withChatSurfaceStructureMutation(async () => {
                     chat.push(mes);
                     await eventSource.emit(event_types.MESSAGE_RECEIVED, messageId, 'first_message');
+                    if (!isStillActive()) {
+                        return;
+                    }
                     addOneMessage(mes);
                 });
+                if (!isStillActive()) {
+                    return;
+                }
                 await finalizeMessageContent(messageId, event_types.CHARACTER_MESSAGE_RENDERED, 'first_message');
+                if (!isStillActive()) {
+                    return;
+                }
             }
             await saveGroupChat(groupId, false, false, CHAT_COMMIT_REASON.MAINTENANCE);
         } else {
@@ -390,6 +402,9 @@ export async function getGroupChat(groupId, reload = false, { allowNewChat = fal
         }
 
         await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+        if (!isStillActive()) {
+            return;
+        }
         if (freshChat) await eventSource.emit(event_types.GROUP_CHAT_CREATED);
     } finally {
         discardColdChatPayload(data);

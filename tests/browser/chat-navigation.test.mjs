@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { applyV8RegexTasks } from '../../src/scripts/tauri/regex/v8-regex-worker.js';
 import { createBrowserRuntime } from './runtime.mjs';
 
 function chatPayload(fileName) {
@@ -16,6 +17,30 @@ test('chat persistence and navigation', async (context) => {
     const errors = [];
     window.toastr.error = (...args) => errors.push(args);
     window.toastr.warning = () => {};
+    const promptData = new Map();
+    let promptReadGate;
+    const { localforage } = (await load('lib.js')).namespace;
+    const createStorage = localforage.createInstance;
+    // Model IndexedDB IO, keeping the actual prompt index, write queue and navigation code.
+    localforage.createInstance = function (options) {
+        if (options?.name !== 'SillyTavern_Prompts') return createStorage.call(this, options);
+        return {
+            async getItem(key) {
+                const value = structuredClone(promptData.get(key) ?? null);
+                if (promptReadGate?.key === key) {
+                    const gate = promptReadGate;
+                    promptReadGate = undefined;
+                    gate.entered.resolve();
+                    await gate.release.promise;
+                }
+                return value;
+            },
+            async setItem(key, value) { promptData.set(key, structuredClone(value)); return value; },
+            async removeItem(key) { promptData.delete(key); },
+            async keys() { return [...promptData.keys()]; },
+            async clear() { promptData.clear(); },
+        };
+    };
     const payloads = new Map();
     const handles = new Map();
     const coldPayloads = new Map();
@@ -27,6 +52,7 @@ test('chat persistence and navigation', async (context) => {
     const loads = [];
     const writes = [];
     const changed = [];
+    const characterEvents = [];
     const stateCopies = [];
     const sessions = new Map();
     let nextHandle = 1;
@@ -218,7 +244,15 @@ test('chat persistence and navigation', async (context) => {
         const groupChats = getModule('scripts/group-chats.js').namespace;
         const welcome = getModule('scripts/welcome-screen.js').namespace;
         const coldSwipes = getModule('scripts/tauri/chat/cold-swipes.js').namespace;
+        const prompts = getModule('scripts/itemized-prompts.js').namespace;
+        const promptLoads = [];
+        main.eventSource.on(main.event_types.ITEMIZED_PROMPTS_LOADED, ({ chatId }) => promptLoads.push(chatId));
         main.eventSource.on(main.event_types.CHAT_CHANGED, id => changed.push(id));
+        for (const event of ['MESSAGE_RECEIVED', 'CHARACTER_MESSAGE_RENDERED', 'CHAT_LOADED']) {
+            main.eventSource.on(main.event_types[event], (...args) => {
+                characterEvents.push({ event, chatId: main.getCurrentChatId(), args });
+            });
+        }
 
         window.fetch = async (url, options) => {
             const body = options?.body ? JSON.parse(options.body) : undefined;
@@ -264,6 +298,9 @@ test('chat persistence and navigation', async (context) => {
             swipeReads.length = 0;
             swipeReadError = swipeReadGate = onPrune = undefined;
             await main.clearChat({ clearData: true });
+            promptData.clear();
+            promptReadGate = undefined;
+            promptLoads.length = 0;
             main.setCharacterId(undefined);
             groupChats.resetSelectedGroup();
             main.setActiveCharacter();
@@ -285,6 +322,7 @@ test('chat persistence and navigation', async (context) => {
                 chats: [...payloads.keys()], members: [], disabled_members: [],
             }] : []);
             loads.length = writes.length = changed.length = errors.length = 0;
+            characterEvents.length = 0;
             stateCopies.length = 0;
             fullSaveError = undefined;
             listReads = 0;
@@ -420,7 +458,166 @@ test('chat persistence and navigation', async (context) => {
             }
         });
 
+        await context.test('character: retired formatting does not finish another chat load', async () => {
+            await reset('character');
+            const { extension_settings } = getModule('scripts/extensions.js').namespace;
+            const { regex_placement } = getModule('scripts/extensions/regex/engine.js').namespace;
+            const formatter = getModule('scripts/st-context.js').namespace.getContext().messageFormatter;
+            const previousWorker = window.Worker;
+            const previousRegex = extension_settings.regex;
+            const entered = Promise.withResolvers();
+            let currentPreparing = Promise.withResolvers();
+            let completePending;
+            let hold = true;
+            // Keep the real evaluator and application queue; hold only the browser worker transport.
+            window.Worker = class {
+                postMessage({ tasks }) {
+                    const complete = () => {
+                        const result = applyV8RegexTasks(tasks, script => this.onmessage({ data: { type: 'script-start', ...script } }));
+                        queueMicrotask(() => this.onmessage({ data: { type: 'result', tasks: result } }));
+                    };
+                    if (hold) {
+                        hold = false;
+                        completePending = complete;
+                        entered.resolve();
+                    } else {
+                        complete();
+                    }
+                }
+                terminate() {}
+            };
+            extension_settings.regex = [{
+                id: 'load-lifetime', scriptName: 'load-lifetime',
+                findRegex: '/chat/g', replaceString: 'chat', trimStrings: [],
+                placement: [regex_placement.USER_INPUT, regex_placement.AI_OUTPUT],
+                markdownOnly: true, substituteRegex: 0,
+            }];
+            formatter.addHook(text => {
+                if (text.includes('later-chat')) currentPreparing?.resolve();
+                return text;
+            }, { stage: formatter.stage.BEFORE_REGEX });
+            const retired = openExplicit('target-chat');
+            let current;
+            try {
+                await Promise.race([entered.promise, retired.then(() => {
+                    throw new Error('The retired load must reach the held formatter');
+                })]);
+                current = openExplicit('later-chat');
+                await Promise.race([currentPreparing.promise, current.then(() => {
+                    throw new Error('The current load must reach formatting before the old worker is released');
+                })]);
+                completePending();
+                completePending = undefined;
+                assert.deepEqual(await Promise.all([retired, current]), [undefined, undefined]);
+                assert.deepEqual(changed, ['later-chat']);
+                const expectedEvents = [
+                    ['MESSAGE_RECEIVED', 'later-chat'],
+                    ['CHARACTER_MESSAGE_RENDERED', 'later-chat'],
+                    ['CHAT_LOADED', 'later-chat'],
+                ];
+                assert.deepEqual(characterEvents.map(({ event, chatId }) => [event, chatId]), expectedEvents);
+                assert.deepEqual(characterEvents.slice(0, 2).map(({ args }) => args), [[0, 'first_message'], [0, 'first_message']]);
+                assert.equal(characterEvents[2].args[0].detail.id, '0');
+                assert.equal(characterEvents[2].args[0].detail.character, main.characters[0]);
+                assert.deepEqual(Array.from(main.chat, message => message.mes), ['later-chat']);
+                assert.deepEqual(Array.from(window.document.querySelectorAll('#chat > .mes .mes_text'), element => element.textContent), ['later-chat']);
+                assert.equal(storedChat, 'later-chat');
+                assert.deepEqual(errors, []);
+
+                // An explicit reload of this same chat still has its own normal event lifecycle.
+                assert.equal(await main.getChat(), undefined);
+                assert.deepEqual(changed, ['later-chat', 'later-chat']);
+                assert.deepEqual(characterEvents.slice(3).map(({ event, chatId }) => [event, chatId]), expectedEvents);
+            } finally {
+                completePending?.();
+                await Promise.allSettled([retired, current].filter(Boolean));
+                currentPreparing = undefined;
+                extension_settings.regex = previousRegex;
+                window.Worker = previousWorker;
+            }
+        });
+
         for (const kind of ['character', 'group']) {
+            for (const outcome of ['result', 'error']) {
+                await context.test(`${kind}: retired prompt ${outcome} keeps current records in their chat`, async () => {
+                    await reset(kind);
+                    const targetIndex = [{ mesId: 0, recordId: 'target-record' }];
+                    const currentIndex = [{ mesId: 0, recordId: 'current-record' }];
+                    promptData.set('tt_prompts_index:target-chat', targetIndex);
+                    promptData.set('tt_prompts_index:later-chat', currentIndex);
+                    const gate = {
+                        key: 'tt_prompts_index:target-chat',
+                        entered: Promise.withResolvers(),
+                        release: Promise.withResolvers(),
+                    };
+                    promptReadGate = gate;
+                    const retiredError = new Error('Retired prompt store is unavailable');
+                    const warnings = [];
+                    const warn = window.console.warn;
+                    window.console.warn = (...args) => warnings.push(args);
+                    const retired = openExplicit('target-chat');
+                    let current;
+                    let retryGate;
+                    try {
+                        await Promise.race([gate.entered.promise, retired.then(() => {
+                            throw new Error('The retired load must reach its prompt index query');
+                        })]);
+                        current = openExplicit('later-chat');
+                        await current;
+                        assert.deepEqual(Array.from(prompts.itemizedPrompts, entry => ({ ...entry })), currentIndex);
+                        if (outcome === 'error') gate.release.reject(retiredError);
+                        else gate.release.resolve();
+                        await retired;
+
+                        const record = { mesId: 0, main_api: 'openai', rawPrompt: 'Current generated prompt' };
+                        prompts.upsertItemizedPromptRecord(record);
+                        await prompts.saveItemizedPrompts('later-chat', {
+                            entriesSnapshot: prompts.captureItemizedPromptsSaveSnapshot('later-chat'),
+                            cloneFromActive: false,
+                        });
+                        assert.deepEqual(promptData.get('tt_prompts_record:later-chat:current-record'), record,
+                            `The current record must stay in later-chat; stored record keys: ${JSON.stringify([...promptData.keys()].filter(key => key.startsWith('tt_prompts_record:')))}`);
+                        assert.equal(promptData.has('tt_prompts_record:target-chat:target-record'), false);
+                        assert.deepEqual(Array.from(prompts.itemizedPrompts, entry => ({ ...entry })), currentIndex);
+                        assert.deepEqual(promptLoads, ['later-chat']);
+                        assert.deepEqual(changed, ['later-chat']);
+                        assert.deepEqual(Array.from(main.chat, message => message.mes), ['later-chat']);
+                        assert.equal(warnings.filter(args => args.includes(retiredError)).length, 0);
+                        assert.deepEqual(errors, []);
+
+                        if (outcome === 'error') {
+                            // A current storage failure still disables only the derived index and can retry.
+                            const currentError = new Error('Current prompt store is unavailable');
+                            retryGate = {
+                                key: 'tt_prompts_index:later-chat',
+                                entered: Promise.withResolvers(),
+                                release: Promise.withResolvers(),
+                            };
+                            promptReadGate = retryGate;
+                            current = openExplicit('later-chat');
+                            await Promise.race([retryGate.entered.promise, current.then(() => {
+                                throw new Error('The current retry must reach its prompt index query');
+                            })]);
+                            retryGate.release.reject(currentError);
+                            await current;
+                            assert.equal(prompts.captureItemizedPromptsSaveSnapshot('later-chat'), null);
+                            assert.equal(prompts.hasItemizedPromptForMessage(0), false);
+                            assert.deepEqual(Array.from(main.chat, message => message.mes), ['later-chat']);
+                            assert.equal(warnings.filter(args => args.includes(currentError)).length, 1);
+                            assert.deepEqual(errors, []);
+                            await openExplicit('later-chat');
+                            assert.deepEqual(Array.from(prompts.itemizedPrompts, entry => ({ ...entry })), currentIndex);
+                        }
+                    } finally {
+                        gate.release.resolve();
+                        retryGate?.release.resolve();
+                        await Promise.allSettled([retired, current].filter(Boolean));
+                        window.console.warn = warn;
+                        promptReadGate = undefined;
+                    }
+                });
+            }
+
             await context.test(`${kind}: failed recent deletion reports failure and preserves chat state`, async () => {
                 await reset(kind);
                 await welcome.openWelcomeScreen();
@@ -515,6 +712,13 @@ test('chat persistence and navigation', async (context) => {
                     assert.equal(storedChat, 'later-chat');
                     assert.deepEqual(Array.from(main.chat, message => message.mes), ['later-chat']);
                     assert.deepEqual(errors, []);
+                    if (kind === 'character') {
+                        assert.deepEqual(characterEvents.map(({ event, chatId }) => [event, chatId]), [
+                            ['MESSAGE_RECEIVED', 'later-chat'],
+                            ['CHARACTER_MESSAGE_RENDERED', 'later-chat'],
+                            ['CHAT_LOADED', 'later-chat'],
+                        ]);
+                    }
                 } finally {
                     main.eventSource.removeListener(main.event_types.CHAT_CHANGED, redirect);
                 }
@@ -714,6 +918,58 @@ test('chat persistence and navigation', async (context) => {
             });
         }
 
+        for (const event of ['MESSAGE_RECEIVED', 'CHARACTER_MESSAGE_RENDERED', 'CHAT_CHANGED']) {
+            await context.test(`group: retired ${event} greeting keeps the replacement chat intact`, async () => {
+                await reset('group');
+                await openExplicit('target-chat');
+                changed.length = characterEvents.length = 0;
+                groupChats.groups[0].members = ['Review.png'];
+                main.characters[0].first_mes = 'Retired group greeting';
+                const entered = Promise.withResolvers();
+                const release = Promise.withResolvers();
+                const created = [];
+                let departedChat;
+                const onCreated = () => created.push(main.getCurrentChatId());
+                const onGreeting = async (...args) => {
+                    if (departedChat || (event !== 'CHAT_CHANGED' && args[1] !== 'first_message')) return;
+                    departedChat = main.getCurrentChatId();
+                    entered.resolve();
+                    await release.promise;
+                };
+                main.eventSource.on(main.event_types[event], onGreeting);
+                main.eventSource.on(main.event_types.GROUP_CHAT_CREATED, onCreated);
+                const retired = groupChats.createNewGroupChat('review-group');
+                let current;
+                try {
+                    await Promise.race([entered.promise, retired.then(() => {
+                        throw new Error(`The new group must reach its held ${event} hook`);
+                    })]);
+                    current = groupChats.openGroupChat('review-group', 'later-chat');
+                    assert.equal(await current, undefined);
+                    const persistedCurrent = payloads.get('later-chat');
+                    const eventsBeforeRelease = characterEvents.slice();
+                    const changedBeforeRelease = changed.slice();
+                    release.resolve();
+                    assert.equal(await retired, undefined);
+                    assert.equal(payloads.get('later-chat'), persistedCurrent, 'The retired greeting must not rewrite the current file');
+                    assert.deepEqual(characterEvents, eventsBeforeRelease, 'The retired greeting must not publish another render event');
+                    assert.deepEqual(changed, changedBeforeRelease);
+                    assert.deepEqual(created, [], 'The retired group must not announce creation on the current chat');
+                    assert.equal(main.getCurrentChatId(), 'later-chat');
+                    assert.deepEqual(Array.from(main.chat, message => message.mes), ['later-chat']);
+                    assert.deepEqual(Array.from(window.document.querySelectorAll('#chat > .mes .mes_text'), node => node.textContent), ['later-chat']);
+                    assert.ok(payloads.has(departedChat), 'The new group header must be established before its greeting hook');
+                    assert.equal(handles.size, 0);
+                    assert.deepEqual(errors, []);
+                } finally {
+                    release.resolve();
+                    await Promise.allSettled([retired, current].filter(Boolean));
+                    main.eventSource.removeListener(main.event_types[event], onGreeting);
+                    main.eventSource.removeListener(main.event_types.GROUP_CHAT_CREATED, onCreated);
+                }
+            });
+        }
+
         for (const greeting of ['', 'Hello']) {
             await context.test(`new group establishes metadata before greeting hooks (${greeting || 'empty'})`, async () => {
                 await reset('group');
@@ -727,19 +983,38 @@ test('chat persistence and navigation', async (context) => {
                     main.chat_metadata.variables = { fromGreeting: 'saved' };
                     await main.saveMetadata();
                 };
+                const onReceived = (messageId, reason) => {
+                    if (reason !== 'first_message') return;
+                    main.chat[messageId].mes = 'Greeting changed by its hook';
+                    main.chat_metadata.variables.fromReceived = 'saved';
+                };
+                const onRendered = (_messageId, reason) => {
+                    if (reason !== 'first_message') return;
+                    main.chat_metadata.variables.fromRendered = 'saved';
+                };
                 main.eventSource.on(main.event_types.CHARACTER_FIRST_MESSAGE_SELECTED, onGreeting);
+                main.eventSource.on(main.event_types.MESSAGE_RECEIVED, onReceived);
+                main.eventSource.on(main.event_types.CHARACTER_MESSAGE_RENDERED, onRendered);
                 try {
                     await groupChats.openGroupById('review-group');
                     assert.equal(readHeader('default-chat').chat_metadata.variables.fromGreeting, 'saved');
                     assert.equal(main.chat_metadata.variables.fromGreeting, 'saved');
                     assert.equal(payloads.get('default-chat').split('\n').length, greeting ? 2 : 1);
+                    if (greeting) {
+                        assert.equal(JSON.parse(payloads.get('default-chat').split('\n')[1]).mes, 'Greeting changed by its hook');
+                        assert.equal(readHeader('default-chat').chat_metadata.variables.fromReceived, 'saved');
+                        assert.equal(readHeader('default-chat').chat_metadata.variables.fromRendered, 'saved');
+                    }
                     assert.deepEqual(errors, []);
                 } finally {
                     main.eventSource.removeListener(main.event_types.CHARACTER_FIRST_MESSAGE_SELECTED, onGreeting);
+                    main.eventSource.removeListener(main.event_types.MESSAGE_RECEIVED, onReceived);
+                    main.eventSource.removeListener(main.event_types.CHARACTER_MESSAGE_RENDERED, onRendered);
                 }
             });
         }
     } finally {
+        localforage.createInstance = createStorage;
         await window.happyDOM.close();
     }
 });
